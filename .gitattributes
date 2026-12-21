@@ -1,0 +1,2 @@
+# Preserve exact upstream bytes in archived third-party license texts.
+licenses/third-party/** -text

@@ -1,0 +1,97 @@
+# ---------------------------------------------------------------------------
+# Local credentials and machine-specific secrets
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.sample
+.secrets/
+secrets/
+credentials/
+.git-credentials
+.netrc
+credentials.json
+token.json
+cookies.txt
+*.cookie
+*.pfx
+*.p12
+*.key
+*.pem
+
+# ---------------------------------------------------------------------------
+# User settings, runtime state, logs and user-generated diagnostics
+# ---------------------------------------------------------------------------
+/settings.json
+/stats.json
+/update_state.json
+/feedback_issues.json
+/icons/
+/diagnostic_exports/
+/Knock-Diagnostics-*.zip
+/app.log
+/app.log.*
+/update.log
+/update.log.*
+/update_handoff.log
+/audio_diagnostics.jsonl
+/audio_diagnostics.jsonl.*
+
+# ---------------------------------------------------------------------------
+# Temporary files and local crash/debug output
+# ---------------------------------------------------------------------------
+*.tmp
+*.part
+*.bak
+*.orig
+*.rej
+*.dmp
+*.swp
+*.swo
+
+# ---------------------------------------------------------------------------
+# Python environments, caches and generated metadata
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+coverage.xml
+htmlcov/
+.venv/
+venv/
+env/
+*.egg-info/
+
+# ---------------------------------------------------------------------------
+# Build and packaging output
+# ---------------------------------------------------------------------------
+/build/
+/dist/
+/Output/
+/artifacts/
+/publish/
+TestResults/
+warn-*.txt
+xref-*.html
+*.spec.bak
+
+# .NET / Visual Studio / WinUI generated output
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# ---------------------------------------------------------------------------
+# IDE and operating-system noise
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

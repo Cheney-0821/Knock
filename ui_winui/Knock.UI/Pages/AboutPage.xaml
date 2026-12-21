@@ -1,0 +1,87 @@
+<Page x:Class="Knock.UI.Pages.AboutPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:Knock.UI.Controls">
+    <ScrollViewer>
+        <StackPanel MaxWidth="920" Margin="36,28,36,42" Spacing="20">
+            <TextBlock x:Name="PageTitleText" Text="关于与诊断" Style="{StaticResource PageHeaderStyle}" />
+
+            <Grid ColumnSpacing="16" Margin="2,2,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="5">
+                    <TextBlock Text="Knock" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock x:Name="VersionLine" Text="正在读取版本信息…" Style="{StaticResource MutedTextStyle}" />
+                </StackPanel>
+                <Image Grid.Column="1" Source="ms-appx:///Assets/app.png" Width="40" Height="40" Stretch="Uniform" VerticalAlignment="Center" />
+            </Grid>
+
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="PrefsSectionHeader" Text="应用偏好" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <controls:LocalSettingsCard x:Name="ThemeCard" Header="外观主题"
+                                       Description="选择浅色、深色或跟随 Windows 设置">
+                    <ComboBox x:Name="ThemeCombo" MinWidth="146"
+                              SelectionChanged="ThemeCombo_SelectionChanged"
+                              AutomationProperties.Name="应用外观主题">
+                        <ComboBoxItem x:Name="ThemeSystemItem" Content="跟随系统" />
+                        <ComboBoxItem x:Name="ThemeLightItem" Content="浅色" />
+                        <ComboBoxItem x:Name="ThemeDarkItem" Content="深色" />
+                    </ComboBox>
+                </controls:LocalSettingsCard>
+                <controls:LocalSettingsCard x:Name="LanguageCard" Header="语言"
+                                       Description="默认跟随 Windows 显示语言，也可手动切换">
+                    <ComboBox x:Name="LanguageCombo" MinWidth="146"
+                              SelectionChanged="LanguageCombo_SelectionChanged"
+                              AutomationProperties.Name="应用显示语言">
+                        <ComboBoxItem x:Name="LangAutoItem" Content="跟随系统" Tag="auto" />
+                        <ComboBoxItem x:Name="LangZhCnItem" Content="简体中文" Tag="zh-CN" />
+                        <ComboBoxItem x:Name="LangEnUsItem" Content="English" Tag="en-US" />
+                    </ComboBox>
+                </controls:LocalSettingsCard>
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="MaintSectionHeader" Text="维护" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <controls:LocalSettingsCard x:Name="AutoDownloadCard" Header="自动下载更新"
+                                       Description="发现新版本后自动下载并校验，安装仍由你决定">
+                    <ToggleSwitch MinWidth="0" x:Name="AutoDownloadToggle"
+                                  AutomationProperties.Name="自动下载更新"
+                                  Toggled="AutoDownloadToggle_Toggled" />
+                </controls:LocalSettingsCard>
+                <controls:LocalSettingsCard x:Name="CheckUpdateCard" Header="检查更新"
+                                       Description="检查是否有新版本可用">
+                    <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdate_Click" />
+                </controls:LocalSettingsCard>
+                <TextBlock x:Name="UpdateStatusText" Margin="14,3,0,3"
+                           Style="{StaticResource MutedTextStyle}"
+                           Text="" TextWrapping="Wrap" Visibility="Collapsed" />
+                <ProgressBar x:Name="DownloadProgress" Margin="14,3,14,2"
+                             Minimum="0" Maximum="100" Height="4"
+                             Visibility="Collapsed" />
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="14,6,0,6">
+                    <Button x:Name="DownloadUpdateButton" Content="下载更新"
+                            Click="DownloadUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
+                    <Button x:Name="CancelDownloadButton" Content="取消下载"
+                            Click="CancelDownload_Click" IsEnabled="False" Visibility="Collapsed" />
+                    <Button x:Name="InstallUpdateButton" Content="安装并重启"
+                            Click="InstallUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
+                </StackPanel>
+                <controls:LocalSettingsCard x:Name="CopyDiagCard" Header="复制诊断信息"
+                                       Description="复制设备信息和最近运行记录，适合快速反馈简单问题">
+                    <Button x:Name="CopyDiagnosticsButton" Content="复制信息"
+                            Click="CopyDiagnostics_Click" />
+                </controls:LocalSettingsCard>
+                <controls:LocalSettingsCard x:Name="GenDiagCard" Header="生成诊断包"
+                                       Description="收集音频会话、检测决策、弹窗结果及必要系统信息，生成可检查的 ZIP 文件">
+                    <Button x:Name="GenerateDiagnosticsButton" Content="生成 ZIP"
+                            Click="GenerateDiagnostics_Click" />
+                </controls:LocalSettingsCard>
+                <TextBlock x:Name="DiagnosticFeedback" Margin="14,0,0,0"
+                           Style="{StaticResource MutedTextStyle}"
+                           Visibility="Collapsed" TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,0 +1,7 @@
+pycaw==20251023
+comtypes==1.4.16
+pywin32==311
+pystray==0.19.5
+pillow==12.2.0
+tkinterdnd2==0.4.3
+psutil==7.2.2

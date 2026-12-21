@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page x:Class="Knock.UI.Pages.OverviewPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:Knock.UI.Controls"
+      xmlns:models="using:Knock.UI.Models">
+    <Page.Resources>
+        <Style x:Key="SubtleIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SubtleBadgeButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                            <Setter Target="BadgeContent.Foreground" Value="White" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                            <Setter Target="BadgeContent.Foreground" Value="White" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <ContentPresenter x:Name="BadgeContent"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+    <ScrollViewer>
+        <StackPanel MaxWidth="820" Margin="24,20,24,28" Spacing="16">
+            <TextBlock x:Name="PageTitleText" Text="应用监控" Style="{StaticResource PageHeaderStyle}" />
+            <controls:LocalSettingsCard x:Name="MonitorCard" Header="通知监控"
+                                   Description="检测已添加程序的提示音并弹出桌面提醒">
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <TextBlock x:Name="MonitorStatusText" Text="已开启" VerticalAlignment="Center" />
+                    <ToggleSwitch MinWidth="0" x:Name="MonitorToggle" AutomationProperties.Name="通知监控总开关"
+                                  Toggled="MonitorToggle_Toggled" />
+                </StackPanel>
+            </controls:LocalSettingsCard>
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock x:Name="AddedAppsHeader" Text="已添加的应用" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock x:Name="CountSummaryText" Text="已添加 0 · 已启用 0" Style="{StaticResource MutedTextStyle}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                            VerticalAlignment="Center">
+                    <Button x:Name="AddAppButton" Content="添加应用" Click="AddApp_Click"
+                            Style="{StaticResource AccentButtonStyle}" />
+                </StackPanel>
+            </Grid>
+            <Grid>
+            <Border x:Name="DropZone" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    CornerRadius="12" Padding="8" AllowDrop="True"
+                    DragEnter="DropZone_DragEnter" DragOver="DropZone_DragOver"
+                     DragLeave="DropZone_DragLeave" Drop="DropZone_Drop">
+                <StackPanel>
+                    <StackPanel x:Name="EmptyHint" Margin="16,30" Spacing="10"
+                                HorizontalAlignment="Center" Visibility="Collapsed">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="32" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptyTitleText" Text="拖入应用快捷方式，即可添加监控" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptySubtitleText" Text="支持桌面 .lnk 快捷方式或 .exe 程序；也可点击右上角「添加应用」"
+                                   Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" TextAlignment="Center" />
+                        <TextBlock x:Name="EmptyNoteText" Text="添加仅代表已配置，运行状态会显示在列表中"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                    <ListView x:Name="AppsList" ItemsSource="{x:Bind Apps, Mode=OneWay}"
+                              SelectionMode="None" IsItemClickEnabled="False">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:MonitoredApp">
+                                <Grid Padding="6,7" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="52" /><ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="0" Width="50" Height="50"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Grid Width="44" Height="44" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <Border Background="{x:Bind AvatarBrush}" CornerRadius="22"
+                                                    Visibility="{x:Bind LetterVisibility}">
+                                                <TextBlock Text="{x:Bind AvatarLetter}" Foreground="White"
+                                                           FontWeight="SemiBold" FontSize="17"
+                                                           Visibility="{x:Bind LetterVisibility}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <Image Source="{x:Bind AvatarImage}" Visibility="{x:Bind AvatarImageVisibility}"
+                                                   Width="44" Height="44" Stretch="Uniform" />
+                                        </Grid>
+                                        <Button Width="22" Height="22" CornerRadius="11"
+                                                Style="{StaticResource SubtleBadgeButtonStyle}"
+                                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                CenterPoint="11,11,0"
+                                                PointerEntered="BadgeHoverScale_PointerEntered"
+                                                PointerExited="HoverScale_PointerExited"
+                                                PointerPressed="HoverScale_PointerPressed"
+                                                PointerReleased="BadgeHoverScale_PointerReleased"
+                                                Tag="{x:Bind ProcessName}" Click="EditApp_Click"
+                                                ToolTipService.ToolTip="{x:Bind EditTooltipText, Mode=OneWay}"
+                                                AutomationProperties.Name="{x:Bind EditTooltipText, Mode=OneWay}">
+                                            <Button.ScaleTransition>
+                                                <Vector3Transition Duration="0:0:0.15" />
+                                            </Button.ScaleTransition>
+                                            <FontIcon Glyph="&#xE70F;" FontSize="10"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                    </Grid>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock Text="{x:Bind DisplayName}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{x:Bind ProcessName}" FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    </StackPanel>
+                                    <ToggleSwitch MinWidth="0" Grid.Column="2" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{x:Bind DisplayName}"
+                                                  OnContent="{x:Bind ToggleOnText, Mode=OneWay}"
+                                                  OffContent="{x:Bind ToggleOffText, Mode=OneWay}"
+                                                  IsOn="{x:Bind IsEnabled, Mode=TwoWay}" />
+                                    <Button Grid.Column="3" Width="36" Height="36" CornerRadius="8"
+                                            Style="{StaticResource SubtleIconButtonStyle}"
+                                            VerticalAlignment="Center"
+                                            CenterPoint="18,18,0"
+                                            PointerEntered="HoverScale_PointerEntered"
+                                            PointerExited="HoverScale_PointerExited"
+                                            PointerPressed="HoverScale_PointerPressed"
+                                            PointerReleased="HoverScale_PointerReleased"
+                                            ToolTipService.ToolTip="{x:Bind MoreTooltipText, Mode=OneWay}"
+                                            AutomationProperties.Name="{x:Bind MoreTooltipText, Mode=OneWay}">
+                                        <Button.ScaleTransition>
+                                            <Vector3Transition Duration="0:0:0.16" />
+                                        </Button.ScaleTransition>
+                                        <FontIcon Glyph="&#xE712;" FontSize="18" />
+                                        <Button.Flyout>
+                                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                <MenuFlyoutItem Text="{x:Bind EditButtonText, Mode=OneWay}"
+                                                                Tag="{x:Bind ProcessName}" Click="EditApp_Click">
+                                                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="Edit" /></MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutItem Text="{x:Bind RemoveButtonText, Mode=OneWay}"
+                                                                Tag="{x:Bind ProcessName}" Click="RemoveApp_Click">
+                                                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="Delete" /></MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <!-- Keep a clearly labeled drop target after the first app is added. -->
+                    <StackPanel x:Name="ContinueDropHint" Margin="12,7,12,8" Spacing="4"
+                                HorizontalAlignment="Center" Visibility="Collapsed"
+                                IsHitTestVisible="False">
+                        <TextBlock x:Name="ContinueDropTitleText" Text="继续拖入应用快捷方式，添加更多监控"
+                                   TextAlignment="Center" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="ContinueDropSubtitleText" Text="支持 .lnk 快捷方式及 .exe 程序"
+                                   Style="{StaticResource MutedTextStyle}"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <!-- Hit-test transparent: drag/drop still reaches DropZone and its children. -->
+            <Border x:Name="DropActiveOutline" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                    BorderThickness="2" CornerRadius="12" Visibility="Collapsed"
+                    IsHitTestVisible="False" />
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

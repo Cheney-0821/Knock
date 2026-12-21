@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window x:Class="Knock.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Knock">
+    <Window.SystemBackdrop>
+        <DesktopAcrylicBackdrop />
+    </Window.SystemBackdrop>
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- The caption buttons occupy the top-right. Keep interactive controls out of this drag row. -->
+        <Grid x:Name="DragTitleBar" Grid.Row="0" Padding="18,0,160,0">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Image Source="ms-appx:///Assets/app.png" Width="20" Height="20" Stretch="Uniform" />
+                <TextBlock Text="Knock" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </StackPanel>
+        </Grid>
+
+        <NavigationView x:Name="MainNav" Grid.Row="1"
+                        IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
+                        PaneDisplayMode="Left" IsPaneToggleButtonVisible="False"
+                        OpenPaneLength="210" CompactPaneLength="56"
+                        SelectionChanged="MainNav_SelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="OverviewNav" Content="应用监控" Tag="overview">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="AllApps" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="AppearanceNav" Content="通知外观" Tag="appearance">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="Edit" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="QuietNav" Content="免打扰" Tag="quiet">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="Calendar" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="AboutNav" Content="关于与诊断" Tag="about">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="Help" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <Grid>
+                <Frame x:Name="MainFrame" />
+                <InfoBar x:Name="BackendStatus" IsOpen="False" Severity="Error"
+                         Title="后台连接异常" IsClosable="True"
+                         VerticalAlignment="Top" Margin="24,6,24,0"/>
+            </Grid>
+        </NavigationView>
+    </Grid>
+</Window>
