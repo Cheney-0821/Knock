@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14.5
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.5"
+
+      - name: Set up .NET SDK (from global.json)
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Create isolated Python build environment
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .venv_ci
+          .venv_ci\Scripts\python.exe -m pip install --upgrade pip
+          .venv_ci\Scripts\python.exe -m pip install -r requirements-build.txt
+
+      - name: Run version and third-party license gates
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .venv_ci\Scripts\python.exe scripts/check_version.py
+          .venv_ci\Scripts\python.exe scripts/verify_license_archive.py --require-provenance
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .venv_ci\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+
+      - name: Restore and build WinUI 3 frontend (Release x64)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet restore ui_winui/Knock.UI/Knock.UI.csproj -r win-x64 --locked-mode
+          dotnet build ui_winui/Knock.UI/Knock.UI.csproj -c Release -r win-x64 --no-restore -p:Platform=x64

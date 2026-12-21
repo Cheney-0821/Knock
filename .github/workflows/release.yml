@@ -1,0 +1,211 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (leave empty to use v<APP_VERSION> from version.py)"
+        required: false
+        default: ""
+      publish_r2:
+        description: "Sync built installer and stable/latest.json to Cloudflare R2"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build, GitHub Release & Cloudflare R2 Sync
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14.5
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.5"
+
+      - name: Set up .NET SDK (from global.json)
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Ensure Inno Setup 6 is installed
+        id: inno
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found after installation"
+          }
+          Write-Host "Using ISCC: $iscc"
+          "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Create isolated Python build environment
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .venv_build
+          .venv_build\Scripts\python.exe -m pip install --upgrade pip
+          .venv_build\Scripts\python.exe -m pip install -r requirements-build.txt
+
+      - name: Resolve version and validate release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ver = (.venv_build\Scripts\python.exe -c "import version; print(version.APP_VERSION)").Trim()
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $tag = "${{ inputs.tag }}".Trim()
+            if (-not $tag) { $tag = "v$ver" }
+          }
+          if ($tag -ne "v$ver") {
+            throw "Release tag '$tag' does not match version.py APP_VERSION 'v$ver'"
+          }
+          $installer = "Output\Knock_v$ver`_Setup.exe"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "installer=$installer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release version: $ver (tag: $tag)"
+
+      - name: Run full unit tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .venv_build\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+
+      - name: Build official Knock installer
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .venv_build\Scripts\python.exe scripts/build_installer.py --iscc "${{ steps.inno.outputs.iscc }}"
+
+      - name: Audit dist and generate R2 manifest, SHA-256 & release notes
+        id: audit
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ver = "${{ steps.meta.outputs.version }}"
+          $installer = "${{ steps.meta.outputs.installer }}"
+          .venv_build\Scripts\python.exe scripts/generate_r2_manifest.py `
+            --installer "$installer" `
+            --version "$ver" `
+            --audit-dist "dist\Knock" `
+            --changelog CHANGELOG.md `
+            --out "Output\latest.json" `
+            --sha256-out "$installer.sha256" `
+            --release-notes-out "Output\release-notes.md" `
+            --commit "${{ github.sha }}"
+
+          $sha = (Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToUpperInvariant()
+          $size = (Get-Item $installer).Length
+          "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "size=$size" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Knock-${{ steps.meta.outputs.tag }}-windows-x64
+          path: |
+            ${{ steps.meta.outputs.installer }}
+            ${{ steps.meta.outputs.installer }}.sha256
+            Output/latest.json
+          retention-days: 14
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $installer = "${{ steps.meta.outputs.installer }}"
+          $notesFile = "Output\release-notes.md"
+
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view "$tag" --json tagName *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($releaseExists) {
+            Write-Host "Release $tag already exists; updating notes and replacing assets..."
+            gh release edit "$tag" --title "Knock $tag" --notes-file "$notesFile"
+            gh release upload "$tag" "$installer" "$installer.sha256" --clobber
+          } else {
+            Write-Host "Creating GitHub Release $tag..."
+            gh release create "$tag" "$installer" "$installer.sha256" `
+              --target "${{ github.sha }}" `
+              --title "Knock $tag" `
+              --notes-file "$notesFile"
+          }
+
+      - name: Sync installer and stable/latest.json to Cloudflare R2
+        if: ${{ github.event_name == 'push' || inputs.publish_r2 == true }}
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not $env:R2_ACCOUNT_ID -or -not $env:R2_BUCKET -or -not $env:AWS_ACCESS_KEY_ID -or -not $env:AWS_SECRET_ACCESS_KEY) {
+            Write-Host "Cloudflare R2 secrets not configured yet; skipping R2 upload."
+            @(
+              "### Cloudflare R2 Sync Skipped"
+              "Configure these repository secrets under **Settings -> Secrets and variables -> Actions** to enable automatic R2 syncing:"
+              "- ``R2_ACCOUNT_ID``"
+              "- ``R2_BUCKET`` (e.g. ``msg-notifier-releases``)"
+              "- ``R2_ACCESS_KEY_ID``"
+              "- ``R2_SECRET_ACCESS_KEY``"
+            ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit 0
+          }
+
+          $ver = "${{ steps.meta.outputs.version }}"
+          $installer = "${{ steps.meta.outputs.installer }}"
+          $sha = "${{ steps.audit.outputs.sha256 }}"
+          $endpoint = "https://$($env:R2_ACCOUNT_ID).r2.cloudflarestorage.com"
+
+          Write-Host "1/2 Uploading versioned installer to s3://$($env:R2_BUCKET)/releases/v$ver/KnockSetup.exe ..."
+          aws s3 cp "$installer" "s3://$($env:R2_BUCKET)/releases/v$ver/KnockSetup.exe" `
+            --endpoint-url "$endpoint" `
+            --content-type "application/octet-stream" `
+            --cache-control "public, max-age=31536000, immutable"
+
+          Write-Host "2/2 Uploading validated manifest to s3://$($env:R2_BUCKET)/stable/latest.json ..."
+          aws s3 cp "Output\latest.json" "s3://$($env:R2_BUCKET)/stable/latest.json" `
+            --endpoint-url "$endpoint" `
+            --content-type "application/json; charset=utf-8" `
+            --cache-control "no-cache, max-age=60"
+
+          Write-Host "Verifying live Cloudflare R2 update manifest via update_client..."
+          .venv_build\Scripts\python.exe -c "from update_client import fetch_latest_release; info = fetch_latest_release(); assert info.version == '$ver', f'Expected {info.version} == $ver'; assert info.sha256 == '$sha'.lower(), 'SHA mismatch'; print(f'[OK] Live R2 verified: v{info.version} -> {info.url} ({info.size} B)')"
+
+          @(
+            "### Cloudflare R2 Sync Completed"
+            "- **Installer:** ``https://dl.cheneylab.cn/releases/v$ver/KnockSetup.exe``"
+            "- **Manifest:** ``https://dl.cheneylab.cn/stable/latest.json``"
+            "- **SHA-256:** ``$sha``"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
