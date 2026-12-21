@@ -4,6 +4,17 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-21
+
+### Added
+- **In-app diagnostic feedback upload**: submit a locally generated, sanitized diagnostic ZIP directly to the maintainer's private Cloudflare R2 inbox (`knock-feedback.cheneylab.cn`, 14-day automatic retention, zero public read endpoints) with optional description/email and mandatory explicit consent (`X-Knock-Consent: 1`).
+- **Cloudflare Worker source**: added `infra/feedback-worker/` with privacy-safe outcome logging, ZIP structural checks, dual rate limiting, and storage soft budget.
+- **GitHub & Releases links** in the About page hero section.
+
+### Changed
+- **Refined Fluent UI across all pages**: added native Fluent icons to settings cards across Apps, Appearance, Quiet Hours, and About pages.
+- **Collapsible settings Expanders**: grouped Quiet Hours schedule, Version & Updates, and Local Diagnostics into clean WinUI 3 `Expander` cards for a denser, more consistent layout.
+
 ## [1.6.0] - 2026-12-21
 
 First public open-source release of **Knock** under the MIT License.

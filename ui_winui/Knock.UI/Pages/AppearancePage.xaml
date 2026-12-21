@@ -11,7 +11,7 @@
 
             <StackPanel Spacing="4">
                 <TextBlock x:Name="DisplaySectionHeader" Text="显示与行为" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
-                <controls:LocalSettingsCard x:Name="PositionCard" Header="弹出位置"
+                <controls:LocalSettingsCard x:Name="PositionCard" HeaderIconGlyph="&#xE7F4;" Header="弹出位置"
                                        Description="选择通知在屏幕上的显示位置">
                     <ComboBox x:Name="PositionCombo" MinWidth="154"
                               AutomationProperties.Name="通知显示位置"
@@ -24,6 +24,7 @@
                 </controls:LocalSettingsCard>
 
                 <controls:LocalSettingsCard x:Name="DurationCard"
+                                       HeaderIconGlyph="&#xE916;"
                                        Header="停留时间"
                                        Description="到达指定时间后自动关闭通知">
                     <Grid Width="268" ColumnSpacing="12">
@@ -42,14 +43,14 @@
                     </Grid>
                 </controls:LocalSettingsCard>
 
-                <controls:LocalSettingsCard x:Name="SoundCard" Header="提示音"
+                <controls:LocalSettingsCard x:Name="SoundCard" HeaderIconGlyph="&#xE767;" Header="提示音"
                                        Description="弹出通知时额外播放提示音">
                     <ToggleSwitch MinWidth="0" x:Name="SoundToggle"
                                   AutomationProperties.Name="弹窗提示音"
                                   Toggled="SoundToggle_Toggled" />
                 </controls:LocalSettingsCard>
 
-                <controls:LocalSettingsCard x:Name="PinCard" Header="保持显示直到点击"
+                <controls:LocalSettingsCard x:Name="PinCard" HeaderIconGlyph="&#xE718;" Header="保持显示直到点击"
                                        Description="通知不会自动关闭，停留时间设置将不再生效">
                     <ToggleSwitch MinWidth="0" x:Name="PinToggle"
                                   AutomationProperties.Name="保持通知直到点击"

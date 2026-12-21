@@ -102,6 +102,28 @@ class UxPolishTests(unittest.TestCase):
         self.assertNotIn("TestNotificationButton", appearance)
         self.assertNotIn("TestNotification_Click", appearance)
 
+    def test_about_page_has_curtain_style_github_links_and_update_expander(self):
+        about = (ROOT / "ui_winui" / "Knock.UI" / "Pages" / "AboutPage.xaml").read_text(encoding="utf-8")
+        quiet = (ROOT / "ui_winui" / "Knock.UI" / "Pages" / "QuietPage.xaml").read_text(encoding="utf-8")
+        appearance = (ROOT / "ui_winui" / "Knock.UI" / "Pages" / "AppearancePage.xaml").read_text(encoding="utf-8")
+        overview = (ROOT / "ui_winui" / "Knock.UI" / "Pages" / "OverviewPage.xaml").read_text(encoding="utf-8")
+        uploader = (ROOT / "ui_winui" / "Knock.UI" / "Services" / "DiagnosticFeedbackUploader.cs").read_text(encoding="utf-8")
+        worker = (ROOT / "infra" / "feedback-worker" / "src" / "worker.mjs").read_text(encoding="utf-8")
+        self.assertIn("https://github.com/Cheney-0821/Knock", about)
+        self.assertIn("https://github.com/Cheney-0821/Knock/releases", about)
+        self.assertIn("UpdateExpander", about)
+        self.assertIn("DiagnosticsExpander", about)
+        self.assertIn("FeedbackCard", about)
+        self.assertIn("AutoDownloadCheckBox", about)
+        self.assertIn("QuietExpander", quiet)
+        self.assertIn("HeaderIconGlyph=", overview)
+        self.assertEqual(appearance.count("HeaderIconGlyph="), 4)
+        self.assertIn("https://knock-feedback.cheneylab.cn/api/feedback", uploader)
+        self.assertIn("X-Knock-Consent", uploader)
+        self.assertIn("AllowAutoRedirect = false", uploader)
+        self.assertIn("knock-feedback-upload", worker)
+        self.assertIn("X-Knock-Consent", worker)
+
 
 if __name__ == "__main__":
     unittest.main()

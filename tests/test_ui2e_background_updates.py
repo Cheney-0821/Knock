@@ -207,7 +207,7 @@ class BackgroundUpdateTests(unittest.TestCase):
         xaml=(ROOT/'ui_winui/Knock.UI/Pages/AboutPage.xaml').read_text(encoding='utf8')
         cs=(ROOT/'ui_winui/Knock.UI/Pages/AboutPage.xaml.cs').read_text(encoding='utf8')
         client=(ROOT/'ui_winui/Knock.UI/Services/CoreClient.cs').read_text(encoding='utf8')
-        self.assertIn('AutoDownloadToggle',xaml)
+        self.assertIn('AutoDownloadCheckBox',xaml)
         self.assertIn('set_auto_download_updates',cs)
         self.assertIn('auto_download_updates',client)
 

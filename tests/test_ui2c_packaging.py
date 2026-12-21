@@ -99,10 +99,11 @@ class PackagingTests(unittest.TestCase):
 
     def test_setup_keeps_upgrade_identity_and_closes_both(self):
         text = (ROOT / 'setup.iss').read_text(encoding='utf-8')
+        ver = mod.APP_VERSION
         for token in ('AppId=CheneyMsgNotifier', 'UsePreviousAppDir=yes',
-                      'AppName=Knock', 'AppVersion=1.6.0', 'Knock.UI.exe', 'Knock.exe',
+                      'AppName=Knock', f'AppVersion={ver}', 'Knock.UI.exe', 'Knock.exe',
                       'MsgNotifier.UI0.exe', '消息通知助手.exe',
-                      'Setup', '{userappdata}', 'VersionInfoVersion=1.6.0.0'):
+                      'Setup', '{userappdata}', f'VersionInfoVersion={ver}.0'):
             self.assertIn(token, text)
         self.assertNotIn('DelTree(ExpandConstant(\'{app}\')', text)
 

@@ -176,7 +176,7 @@ jobs:
               "### Cloudflare R2 Sync Skipped"
               "Configure these repository secrets under **Settings -> Secrets and variables -> Actions** to enable automatic R2 syncing:"
               "- ``R2_ACCOUNT_ID``"
-              "- ``R2_BUCKET`` (e.g. ``msg-notifier-releases``)"
+              "- ``R2_BUCKET`` (e.g. ``knock-releases``)"
               "- ``R2_ACCESS_KEY_ID``"
               "- ``R2_SECRET_ACCESS_KEY``"
             ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

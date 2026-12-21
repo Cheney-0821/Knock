@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +15,7 @@ namespace Knock.UI.Pages;
 public sealed partial class AboutPage : Page, IBackendRefreshable
 {
     private readonly PrototypeState _state = PrototypeState.Current;
+    private readonly DiagnosticFeedbackUploader _feedbackUploader = new();
     private bool _initializing = true;
     private readonly DispatcherQueueTimer _updateRefreshTimer;
     private bool _polling;
@@ -41,6 +43,21 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         };
         Loaded += (_, _) => _updateRefreshTimer.Start();
         Unloaded += (_, _) => _updateRefreshTimer.Stop();
+    }
+
+    private void OpenExternalLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is string url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception)
+            {
+                // Ignore shell launch errors if no default browser is registered.
+            }
+        }
     }
 
     private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -75,6 +92,16 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
     private void ApplyLocalization()
     {
         PageTitleText.Text = Loc.T("about.title");
+        AppSummaryText.Text = Loc.T("about.summary");
+        GitHubLinkButton.Content = Loc.T("about.link_github");
+        ReleasesLinkButton.Content = Loc.T("about.link_releases");
+        VersionSectionHeader.Text = Loc.T("about.version_section");
+        AutoDownloadTitleText.Text = Loc.T("about.auto_download_header");
+        AutoDownloadDescText.Text = Loc.T("about.auto_download_desc");
+        CheckUpdateButton.Content = Loc.T("about.check_update_btn");
+        DownloadUpdateButton.Content = Loc.T("about.download_update_btn");
+        CancelDownloadButton.Content = Loc.T("about.cancel_download_btn");
+        InstallUpdateButton.Content = Loc.T("about.install_update_btn");
         PrefsSectionHeader.Text = Loc.T("about.prefs_header");
         ThemeCard.Header = Loc.T("about.theme_header");
         ThemeCard.Description = Loc.T("about.theme_desc");
@@ -86,23 +113,14 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         LangAutoItem.Content = Loc.T("about.language_auto");
         LangZhCnItem.Content = Loc.T("about.language_zh_cn");
         LangEnUsItem.Content = Loc.T("about.language_en_us");
-        MaintSectionHeader.Text = Loc.T("about.maint_header");
-        AutoDownloadCard.Header = Loc.T("about.auto_download_header");
-        AutoDownloadCard.Description = Loc.T("about.auto_download_desc");
-        AutoDownloadToggle.OnContent = Loc.T("common.on");
-        AutoDownloadToggle.OffContent = Loc.T("common.off");
-        CheckUpdateCard.Header = Loc.T("about.check_update_header");
-        CheckUpdateCard.Description = Loc.T("about.check_update_desc");
-        CheckUpdateButton.Content = Loc.T("about.check_update_btn");
-        DownloadUpdateButton.Content = Loc.T("about.download_update_btn");
-        CancelDownloadButton.Content = Loc.T("about.cancel_download_btn");
-        InstallUpdateButton.Content = Loc.T("about.install_update_btn");
-        CopyDiagCard.Header = Loc.T("about.copy_diag_header");
-        CopyDiagCard.Description = Loc.T("about.copy_diag_desc");
-        CopyDiagnosticsButton.Content = Loc.T("about.copy_diag_btn");
-        GenDiagCard.Header = Loc.T("about.gen_diag_header");
-        GenDiagCard.Description = Loc.T("about.gen_diag_desc");
-        GenerateDiagnosticsButton.Content = Loc.T("about.gen_diag_btn");
+        DiagSectionHeader.Text = Loc.T("about.diag_section");
+        LocalDiagHeaderText.Text = Loc.T("about.local_diag_header");
+        LocalDiagDescText.Text = Loc.T("about.local_diag_desc");
+        CopyDiagnosticsButton.Content = Loc.T("about.copy_diag_header");
+        GenerateDiagnosticsButton.Content = Loc.T("about.gen_diag_header");
+        FeedbackCard.Header = Loc.T("about.feedback_header");
+        FeedbackCard.Description = Loc.T("about.feedback_desc");
+        FeedbackButton.Content = Loc.T("about.feedback_btn");
     }
 
     public void RefreshFromState()
@@ -111,14 +129,14 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         var current = string.IsNullOrWhiteSpace(u.CurrentVersion) ? Loc.T("common.unknown") : u.CurrentVersion;
         _initializing = true;
         ApplyLocalization();
-        VersionLine.Text = Loc.F("about.version_fmt", current);
+        VersionHeaderText.Text = Loc.F("about.version_header_fmt", current);
         var themeIdx = _state.ThemeSelection;
         ThemeCombo.SelectedIndex = -1;
         ThemeCombo.SelectedIndex = themeIdx;
         var langIdx = LanguageIndex(_state.LanguagePreference);
         LanguageCombo.SelectedIndex = -1;
         LanguageCombo.SelectedIndex = langIdx;
-        AutoDownloadToggle.IsOn = u.AutoDownloadUpdates;
+        AutoDownloadCheckBox.IsChecked = u.AutoDownloadUpdates;
         _initializing = false;
 
         bool downloading = u.DownloadStatus is "preparing" or "downloading";
@@ -138,15 +156,17 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
             ? Visibility.Visible : Visibility.Collapsed;
         InstallUpdateButton.IsEnabled = InstallUpdateButton.Visibility == Visibility.Visible;
 
+        bool anyAction = DownloadUpdateButton.Visibility == Visibility.Visible
+            || CancelDownloadButton.Visibility == Visibility.Visible
+            || InstallUpdateButton.Visibility == Visibility.Visible;
+        UpdateActionsPanel.Visibility = anyAction ? Visibility.Visible : Visibility.Collapsed;
+
         DownloadProgress.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
         DownloadProgress.IsIndeterminate = u.DownloadStatus == "preparing" || u.DownloadTotalBytes <= 0;
         DownloadProgress.Value = u.DownloadTotalBytes > 0
             ? Math.Clamp((double)u.DownloadedBytes * 100.0 / u.DownloadTotalBytes, 0, 100) : 0;
 
-        bool hasResult = downloading || installing || u.DownloadStatus is "ready" or "failed" or "cancelled"
-            || u.LastCheckResult is not ("never_checked" or "unavailable");
-        UpdateStatusText.Visibility = hasResult ? Visibility.Visible : Visibility.Collapsed;
-        UpdateStatusText.Text = u.LastCheckResult == "checking" ? Loc.T("about.update_checking") :
+        string statusText = u.LastCheckResult == "checking" ? Loc.T("about.update_checking") :
             latest && !downloading && !installing ? Loc.T("about.update_latest") :
             u.DownloadStatus switch
         {
@@ -163,18 +183,19 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
                 "no_update" or "current_newer_than_latest" => Loc.T("about.update_latest"),
                 "update_available" => Loc.F("about.update_available_fmt", u.LatestVersion ?? ""),
                 "check_failed" => Loc.T("about.update_check_failed"),
-                _ => ""
+                _ => Loc.T("about.check_update_desc")
             }
         };
+        UpdateStatusText.Text = string.IsNullOrWhiteSpace(statusText) ? Loc.T("about.check_update_desc") : statusText;
     }
 
-    private async void AutoDownloadToggle_Toggled(object sender, RoutedEventArgs e)
+    private async void AutoDownloadCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        if (_initializing || AutoDownloadToggle is null) return;
+        if (_initializing || AutoDownloadCheckBox is null) return;
         var window = MainWindow.CurrentWindow;
         if (window is not null)
             await window.RunCommandAsync("set_auto_download_updates",
-                new { enabled = AutoDownloadToggle.IsOn });
+                new { enabled = AutoDownloadCheckBox.IsChecked == true });
     }
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
@@ -186,7 +207,6 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         try
         {
             if (!await window.RunCommandAsync("check_updates")) return;
-            // The Python owner starts a worker; continue polling without blocking the UI.
             for (int i = 0; i < 30; i++)
             {
                 if (_state.Update.LastCheckResult != "checking") break;
@@ -237,7 +257,6 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         var window = MainWindow.CurrentWindow;
         if (window is not null) await window.RunCommandAsync("install_update");
     }
-
 
     private async void GenerateDiagnostics_Click(object sender, RoutedEventArgs e)
     {
@@ -294,5 +313,224 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         {
             CopyDiagnosticsButton.IsEnabled = true;
         }
+    }
+
+    private async void OpenFeedbackDialog_Click(object sender, RoutedEventArgs e)
+    {
+        string? bundlePath = null;
+        Guid requestId = Guid.NewGuid();
+        bool busy = false;
+        bool submitted = false;
+        CancellationTokenSource? uploadCts = null;
+
+        var bundleTitle = new TextBlock
+        {
+            Text = Loc.T("about.feedback_bundle_label"),
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        };
+        var bundleStatus = new TextBlock
+        {
+            Text = Loc.T("about.feedback_bundle_none"),
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        };
+        var inspectLink = new HyperlinkButton
+        {
+            Content = Loc.T("about.feedback_open_folder"),
+            Padding = new Thickness(0, 2, 0, 2),
+            Visibility = Visibility.Collapsed,
+        };
+        inspectLink.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(bundlePath) && File.Exists(bundlePath))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"/select,\"{bundlePath}\"",
+                        UseShellExecute = true,
+                    });
+                }
+                catch (Exception) { }
+            }
+        };
+
+        var bundleInfoPanel = new StackPanel { Spacing = 2 };
+        bundleInfoPanel.Children.Add(bundleTitle);
+        bundleInfoPanel.Children.Add(bundleStatus);
+        bundleInfoPanel.Children.Add(inspectLink);
+
+        var accentStyle = (Style)Application.Current.Resources["AccentButtonStyle"];
+
+        var genBundleBtn = new Button
+        {
+            Content = Loc.T("about.gen_diag_header"),
+            Style = accentStyle,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+
+        var bundleHeaderGrid = new Grid { ColumnSpacing = 12 };
+        bundleHeaderGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bundleHeaderGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(bundleInfoPanel, 0);
+        Grid.SetColumn(genBundleBtn, 1);
+        bundleHeaderGrid.Children.Add(bundleInfoPanel);
+        bundleHeaderGrid.Children.Add(genBundleBtn);
+
+        var descBox = new TextBox
+        {
+            PlaceholderText = Loc.T("about.feedback_desc_placeholder"),
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Height = 96,
+            MaxLength = 300,
+        };
+        var emailBox = new TextBox
+        {
+            PlaceholderText = Loc.T("about.feedback_email_placeholder"),
+            MaxLength = 254,
+        };
+        var consentBox = new CheckBox
+        {
+            Content = Loc.T("about.feedback_consent"),
+        };
+        var resultText = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Visibility = Visibility.Collapsed,
+        };
+
+        var content = new StackPanel { Spacing = 14, Width = 440 };
+        content.Children.Add(bundleHeaderGrid);
+        content.Children.Add(descBox);
+        content.Children.Add(emailBox);
+        content.Children.Add(consentBox);
+        content.Children.Add(resultText);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("about.feedback_header"),
+            Content = content,
+            PrimaryButtonText = Loc.T("about.feedback_submit"),
+            PrimaryButtonStyle = accentStyle,
+            CloseButtonText = Loc.T("about.feedback_close"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false,
+        };
+
+        void RefreshSubmitEnabled()
+        {
+            bool hasFile = !string.IsNullOrWhiteSpace(bundlePath) && File.Exists(bundlePath);
+            dialog.IsPrimaryButtonEnabled = !busy && !submitted && hasFile && consentBox.IsChecked == true;
+            genBundleBtn.IsEnabled = !busy && !submitted;
+            descBox.IsEnabled = !busy && !submitted;
+            emailBox.IsEnabled = !busy && !submitted;
+            consentBox.IsEnabled = !busy && !submitted;
+        }
+
+        consentBox.Checked += (_, _) => RefreshSubmitEnabled();
+        consentBox.Unchecked += (_, _) => RefreshSubmitEnabled();
+
+        genBundleBtn.Click += async (_, _) =>
+        {
+            busy = true;
+            submitted = false;
+            resultText.Visibility = Visibility.Collapsed;
+            bundleStatus.Text = Loc.T("about.diag_generating");
+            inspectLink.Visibility = Visibility.Collapsed;
+            RefreshSubmitEnabled();
+            try
+            {
+                var snapshot = await CoreClient.Current.ExecuteAsync("generate_diagnostic_bundle");
+                var path = snapshot.DiagnosticBundlePath;
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                    throw new InvalidOperationException("diagnostic_bundle_missing");
+
+                bundlePath = path;
+                requestId = Guid.NewGuid();
+                long kb = Math.Max(1, new FileInfo(path).Length / 1024);
+                bundleStatus.Text = Loc.F("about.feedback_bundle_ready_fmt", Path.GetFileName(path), kb.ToString());
+                inspectLink.Visibility = Visibility.Visible;
+            }
+            catch (Exception)
+            {
+                bundlePath = null;
+                bundleStatus.Text = Loc.T("about.diag_failed");
+            }
+            finally
+            {
+                busy = false;
+                RefreshSubmitEnabled();
+            }
+        };
+
+        dialog.PrimaryButtonClick += async (d, args) =>
+        {
+            args.Cancel = true; // Keep dialog open to show progress & receipt.
+            if (busy || submitted || string.IsNullOrWhiteSpace(bundlePath)) return;
+
+            string email = emailBox.Text?.Trim() ?? string.Empty;
+            if (!DiagnosticFeedbackUploader.IsValidOptionalEmail(email))
+            {
+                resultText.Text = Loc.T("about.feedback_err_email");
+                resultText.Visibility = Visibility.Visible;
+                return;
+            }
+
+            busy = true;
+            resultText.Text = Loc.T("about.feedback_uploading");
+            resultText.Visibility = Visibility.Visible;
+            RefreshSubmitEnabled();
+            uploadCts = new CancellationTokenSource();
+
+            try
+            {
+                string version = string.IsNullOrWhiteSpace(_state.Update.CurrentVersion)
+                    ? "1.6.1"
+                    : _state.Update.CurrentVersion;
+                var res = await _feedbackUploader.UploadAsync(
+                    bundlePath,
+                    version,
+                    email,
+                    descBox.Text,
+                    requestId,
+                    uploadCts.Token);
+
+                if (res.Success)
+                {
+                    submitted = true;
+                    resultText.Text = Loc.F("about.feedback_success_fmt", res.FeedbackId ?? requestId.ToString("D"));
+                }
+                else
+                {
+                    resultText.Text = res.ResultCode switch
+                    {
+                        "RateLimited" => Loc.F("about.feedback_err_rate_limit_fmt", res.RetryAfterSeconds.ToString()),
+                        "EmailInvalid" => Loc.T("about.feedback_err_email"),
+                        "DescriptionInvalid" => Loc.T("about.feedback_err_desc"),
+                        "ArchiveTooLarge" => Loc.T("about.feedback_err_too_large"),
+                        "NetworkUnavailable" or "Timeout" => Loc.T("about.feedback_err_network"),
+                        "RequestIdConflict" => Loc.T("about.feedback_err_conflict"),
+                        _ => Loc.T("about.feedback_err_generic"),
+                    };
+                }
+            }
+            finally
+            {
+                uploadCts?.Dispose();
+                uploadCts = null;
+                busy = false;
+                RefreshSubmitEnabled();
+            }
+        };
+
+        dialog.Closing += (_, _) => uploadCts?.Cancel();
+        await dialog.ShowAsync();
     }
 }

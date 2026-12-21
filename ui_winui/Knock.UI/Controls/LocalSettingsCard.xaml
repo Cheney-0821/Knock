@@ -6,10 +6,19 @@
             BorderThickness="1" CornerRadius="4" Padding="16,14" MinHeight="64">
         <Grid ColumnSpacing="16">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Spacing="2" VerticalAlignment="Center">
+            <FontIcon x:Name="HeaderIconBlock"
+                      Grid.Column="0"
+                      Glyph="{x:Bind HeaderIconGlyph, Mode=OneWay}"
+                      FontSize="18"
+                      Width="24"
+                      VerticalAlignment="Center"
+                      Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                      Visibility="Collapsed" />
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="{x:Bind Header, Mode=OneWay}"
                            TextWrapping="Wrap" />
                 <TextBlock x:Name="DescriptionBlock"
@@ -18,7 +27,7 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap" />
             </StackPanel>
-            <ContentPresenter Grid.Column="1"
+            <ContentPresenter Grid.Column="2"
                               Content="{x:Bind CardContent, Mode=OneWay}"
                               VerticalAlignment="Center" />
         </Grid>

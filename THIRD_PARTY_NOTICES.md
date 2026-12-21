@@ -1,6 +1,6 @@
 # 第三方组件与许可证声明（运行时全覆盖清单）
 
-**适用基线：** Knock v1.6.0（WinUI 3 自包含前端 + 隔离 Python 3.14.5 后端，已移除 41 个顶层 CRT/API-set DLL）  
+**适用基线：** Knock v1.6.1（WinUI 3 自包含前端 + 隔离 Python 3.14.5 后端，已移除 41 个顶层 CRT/API-set DLL）  
 **最后核验日期：** 2026-12-21  
 **状态：** 30 份运行时许可归档来源已全部完成上游核验（`provenance_pending=0`），39 个 UCRT/API-set 系统组件由 Windows 10 `10.0.17763`+ 原生提供；Knock 原创代码采用 **MIT** 许可证；安装器按需下载经 SHA-256 校验的微软官方 VC++ v14 x64 运行库并以 `/passive` 方式安装，已在干净 Windows 10 22H2 x64 虚拟机完成全场景验证。
 

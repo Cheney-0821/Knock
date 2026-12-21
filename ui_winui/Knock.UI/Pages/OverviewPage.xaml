@@ -94,7 +94,7 @@
     <ScrollViewer>
         <StackPanel MaxWidth="820" Margin="24,20,24,28" Spacing="16">
             <TextBlock x:Name="PageTitleText" Text="应用监控" Style="{StaticResource PageHeaderStyle}" />
-            <controls:LocalSettingsCard x:Name="MonitorCard" Header="通知监控"
+            <controls:LocalSettingsCard x:Name="MonitorCard" HeaderIconGlyph="&#xEA8F;" Header="通知监控"
                                    Description="检测已添加程序的提示音并弹出桌面提醒">
                 <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                     <TextBlock x:Name="MonitorStatusText" Text="已开启" VerticalAlignment="Center" />

@@ -6,22 +6,115 @@
         <StackPanel MaxWidth="920" Margin="36,28,36,42" Spacing="20">
             <TextBlock x:Name="PageTitleText" Text="关于与诊断" Style="{StaticResource PageHeaderStyle}" />
 
-            <Grid ColumnSpacing="16" Margin="2,2,0,4">
+            <!-- Hero block: large app icon on left, summary + GitHub links on right -->
+            <Grid ColumnSpacing="22" Margin="2,2,0,4">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="5">
+                <Image Grid.Column="0"
+                       Source="ms-appx:///Assets/app.png"
+                       Width="88" Height="88"
+                       Stretch="Uniform"
+                       VerticalAlignment="Top" />
+                <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
                     <TextBlock Text="Knock" FontSize="22" FontWeight="SemiBold" />
-                    <TextBlock x:Name="VersionLine" Text="正在读取版本信息…" Style="{StaticResource MutedTextStyle}" />
+                    <TextBlock x:Name="AppSummaryText"
+                               Text="Knock 监听指定 Windows 应用的提示音并弹出清爽桌面提醒。支持自定义应用图标、定时免打扰与系统托盘驻留。"
+                               TextWrapping="Wrap"
+                               LineHeight="20"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="-8,2,0,0">
+                        <HyperlinkButton x:Name="GitHubLinkButton"
+                                         Content="GitHub"
+                                         Tag="https://github.com/Cheney-0821/Knock"
+                                         Click="OpenExternalLink_Click"
+                                         Padding="8,4" />
+                        <HyperlinkButton x:Name="ReleasesLinkButton"
+                                         Content="发布页"
+                                         Tag="https://github.com/Cheney-0821/Knock/releases"
+                                         Click="OpenExternalLink_Click"
+                                         Padding="8,4" />
+                    </StackPanel>
                 </StackPanel>
-                <Image Grid.Column="1" Source="ms-appx:///Assets/app.png" Width="40" Height="40" Stretch="Uniform" VerticalAlignment="Center" />
             </Grid>
 
+            <!-- Version & updates Expander card -->
             <StackPanel Spacing="4">
-                <TextBlock x:Name="PrefsSectionHeader" Text="应用偏好" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
-                <controls:LocalSettingsCard x:Name="ThemeCard" Header="外观主题"
-                                       Description="选择浅色、深色或跟随 Windows 设置">
+                <TextBlock x:Name="VersionSectionHeader" Text="版本和更新" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <Expander x:Name="UpdateExpander"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          IsExpanded="True"
+                          Padding="16,12">
+                    <Expander.Header>
+                        <Grid ColumnSpacing="16" Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Grid.Column="0"
+                                      Glyph="&#xE895;"
+                                      FontSize="18"
+                                      Width="24"
+                                      VerticalAlignment="Center"
+                                      Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock x:Name="VersionHeaderText" Text="版本 1.6.1" />
+                                <TextBlock x:Name="UpdateStatusText"
+                                           FontSize="12"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Text="检查是否有新版本可用。" />
+                            </StackPanel>
+                            <Button Grid.Column="2"
+                                    x:Name="CheckUpdateButton"
+                                    Content="检查更新"
+                                    Click="CheckUpdate_Click"
+                                    VerticalAlignment="Center" />
+                        </Grid>
+                    </Expander.Header>
+                    <Expander.Content>
+                        <StackPanel Spacing="10" Padding="40,4,0,4">
+                            <CheckBox x:Name="AutoDownloadCheckBox"
+                                      Checked="AutoDownloadCheckBox_Changed"
+                                      Unchecked="AutoDownloadCheckBox_Changed"
+                                      AutomationProperties.Name="自动检查并下载更新">
+                                <StackPanel Spacing="2" Margin="4,0,0,0">
+                                    <TextBlock x:Name="AutoDownloadTitleText" Text="自动检查并下载更新" />
+                                    <TextBlock x:Name="AutoDownloadDescText"
+                                               Text="后台下载更新，安装时间由你决定。"
+                                               FontSize="12"
+                                               Style="{StaticResource MutedTextStyle}" />
+                                </StackPanel>
+                            </CheckBox>
+                            <ProgressBar x:Name="DownloadProgress"
+                                         Minimum="0" Maximum="100" Height="4"
+                                         Visibility="Collapsed" />
+                            <StackPanel x:Name="UpdateActionsPanel"
+                                        Orientation="Horizontal"
+                                        Spacing="8"
+                                        Visibility="Collapsed">
+                                <Button x:Name="DownloadUpdateButton" Content="下载更新"
+                                        Click="DownloadUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
+                                <Button x:Name="CancelDownloadButton" Content="取消下载"
+                                        Click="CancelDownload_Click" IsEnabled="False" Visibility="Collapsed" />
+                                <Button x:Name="InstallUpdateButton" Content="安装并重启"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Click="InstallUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander.Content>
+                </Expander>
+            </StackPanel>
+
+            <!-- Appearance & language -->
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="PrefsSectionHeader" Text="外观与语言" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <controls:LocalSettingsCard x:Name="ThemeCard"
+                                            HeaderIconGlyph="&#xE790;"
+                                            Header="外观主题"
+                                            Description="选择浅色、深色或跟随 Windows 设置">
                     <ComboBox x:Name="ThemeCombo" MinWidth="146"
                               SelectionChanged="ThemeCombo_SelectionChanged"
                               AutomationProperties.Name="应用外观主题">
@@ -30,8 +123,10 @@
                         <ComboBoxItem x:Name="ThemeDarkItem" Content="深色" />
                     </ComboBox>
                 </controls:LocalSettingsCard>
-                <controls:LocalSettingsCard x:Name="LanguageCard" Header="语言"
-                                       Description="默认跟随 Windows 显示语言，也可手动切换">
+                <controls:LocalSettingsCard x:Name="LanguageCard"
+                                            HeaderIconGlyph="&#xF2B7;"
+                                            Header="应用语言"
+                                            Description="选择显示语言，也可跟随 Windows">
                     <ComboBox x:Name="LanguageCombo" MinWidth="146"
                               SelectionChanged="LanguageCombo_SelectionChanged"
                               AutomationProperties.Name="应用显示语言">
@@ -42,45 +137,58 @@
                 </controls:LocalSettingsCard>
             </StackPanel>
 
+            <!-- Diagnostics & Feedback -->
             <StackPanel Spacing="4">
-                <TextBlock x:Name="MaintSectionHeader" Text="维护" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
-                <controls:LocalSettingsCard x:Name="AutoDownloadCard" Header="自动下载更新"
-                                       Description="发现新版本后自动下载并校验，安装仍由你决定">
-                    <ToggleSwitch MinWidth="0" x:Name="AutoDownloadToggle"
-                                  AutomationProperties.Name="自动下载更新"
-                                  Toggled="AutoDownloadToggle_Toggled" />
+                <TextBlock x:Name="DiagSectionHeader" Text="诊断与反馈" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <Expander x:Name="DiagnosticsExpander"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          IsExpanded="False"
+                          Padding="16,12">
+                    <Expander.Header>
+                        <Grid ColumnSpacing="16" Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Grid.Column="0"
+                                      Glyph="&#xE9D9;"
+                                      FontSize="18"
+                                      Width="24"
+                                      VerticalAlignment="Center"
+                                      Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock x:Name="LocalDiagHeaderText" Text="本地诊断" />
+                                <TextBlock x:Name="LocalDiagDescText"
+                                           FontSize="12"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Text="在本机生成脱敏诊断信息或压缩包，不会自动上传。" />
+                            </StackPanel>
+                        </Grid>
+                    </Expander.Header>
+                    <Expander.Content>
+                        <StackPanel Spacing="10" Padding="40,4,0,4">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Button x:Name="CopyDiagnosticsButton" Content="复制诊断信息"
+                                        Click="CopyDiagnostics_Click" />
+                                <Button x:Name="GenerateDiagnosticsButton" Content="生成诊断包"
+                                        Click="GenerateDiagnostics_Click" />
+                            </StackPanel>
+                            <TextBlock x:Name="DiagnosticFeedback"
+                                       FontSize="12"
+                                       Style="{StaticResource MutedTextStyle}"
+                                       Visibility="Collapsed"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Expander.Content>
+                </Expander>
+                <controls:LocalSettingsCard x:Name="FeedbackCard"
+                                            HeaderIconGlyph="&#xED15;"
+                                            Header="问题反馈"
+                                            Description="生成诊断包并反馈问题">
+                    <Button x:Name="FeedbackButton" Content="反馈问题"
+                            Click="OpenFeedbackDialog_Click" />
                 </controls:LocalSettingsCard>
-                <controls:LocalSettingsCard x:Name="CheckUpdateCard" Header="检查更新"
-                                       Description="检查是否有新版本可用">
-                    <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdate_Click" />
-                </controls:LocalSettingsCard>
-                <TextBlock x:Name="UpdateStatusText" Margin="14,3,0,3"
-                           Style="{StaticResource MutedTextStyle}"
-                           Text="" TextWrapping="Wrap" Visibility="Collapsed" />
-                <ProgressBar x:Name="DownloadProgress" Margin="14,3,14,2"
-                             Minimum="0" Maximum="100" Height="4"
-                             Visibility="Collapsed" />
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="14,6,0,6">
-                    <Button x:Name="DownloadUpdateButton" Content="下载更新"
-                            Click="DownloadUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
-                    <Button x:Name="CancelDownloadButton" Content="取消下载"
-                            Click="CancelDownload_Click" IsEnabled="False" Visibility="Collapsed" />
-                    <Button x:Name="InstallUpdateButton" Content="安装并重启"
-                            Click="InstallUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
-                </StackPanel>
-                <controls:LocalSettingsCard x:Name="CopyDiagCard" Header="复制诊断信息"
-                                       Description="复制设备信息和最近运行记录，适合快速反馈简单问题">
-                    <Button x:Name="CopyDiagnosticsButton" Content="复制信息"
-                            Click="CopyDiagnostics_Click" />
-                </controls:LocalSettingsCard>
-                <controls:LocalSettingsCard x:Name="GenDiagCard" Header="生成诊断包"
-                                       Description="收集音频会话、检测决策、弹窗结果及必要系统信息，生成可检查的 ZIP 文件">
-                    <Button x:Name="GenerateDiagnosticsButton" Content="生成 ZIP"
-                            Click="GenerateDiagnostics_Click" />
-                </controls:LocalSettingsCard>
-                <TextBlock x:Name="DiagnosticFeedback" Margin="14,0,0,0"
-                           Style="{StaticResource MutedTextStyle}"
-                           Visibility="Collapsed" TextWrapping="Wrap" />
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

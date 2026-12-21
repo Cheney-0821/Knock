@@ -1,6 +1,6 @@
 # Knock 第三方运行时许可原文来源与 SHA-256
 
-**产品版本：** v1.6.0  
+**产品版本：** v1.6.1  
 **校验脚本：** `scripts/verify_license_archive.py`（严格技术门禁使用 `--require-provenance`）
 
 本索引收录**合并目录 `_internal\` 与最终安装目录 `{app}\licenses\third-party\` 对应的 30 份运行时许可与声明文件**；构建期工具、参考说明与未随包组件保留在 `docs/licensing/references/`。

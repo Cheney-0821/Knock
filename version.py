@@ -11,7 +11,7 @@ import re
 
 APP_NAME = "Knock"
 APP_TAGLINE = "A lightweight notification companion for Windows."
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.6.1"
 
 # Public update repo — used by auto-update check and download
 UPDATE_REPO = "Cheney-0821/msg-notifier-site"

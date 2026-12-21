@@ -36,8 +36,8 @@ public sealed partial class QuietPage : Page, IBackendRefreshable
     {
         PageTitleText.Text = Loc.T("quiet.title");
         PageSubtitleText.Text = Loc.T("quiet.subtitle");
-        QuietCard.Header = Loc.T("quiet.toggle_header");
-        QuietCard.Description = Loc.T("quiet.toggle_desc");
+        QuietHeaderText.Text = Loc.T("quiet.toggle_header");
+        QuietDescText.Text = Loc.T("quiet.toggle_desc");
         QuietEnabled.OnContent = Loc.T("common.on");
         QuietEnabled.OffContent = Loc.T("common.off");
         ScheduleSectionHeader.Text = Loc.T("quiet.schedule_header");
@@ -64,6 +64,7 @@ public sealed partial class QuietPage : Page, IBackendRefreshable
     private async void QuietEnabled_Toggled(object sender, RoutedEventArgs e)
     {
         if (_initializing || QuietEnabled is null) return;
+        if (QuietEnabled.IsOn) QuietExpander.IsExpanded = true;
         RefreshScheduleAvailability();
         await SaveAsync("dnd_enabled", QuietEnabled.IsOn);
     }

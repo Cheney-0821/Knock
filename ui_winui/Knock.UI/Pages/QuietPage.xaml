@@ -9,54 +9,81 @@
                 <TextBlock x:Name="PageSubtitleText" Text="在指定时段暂停桌面通知。" Style="{StaticResource MutedTextStyle}" />
             </StackPanel>
 
-            <controls:LocalSettingsCard x:Name="QuietCard" Header="定时免打扰"
-                                   Description="按选择的日期和时间暂停通知">
-                <ToggleSwitch MinWidth="0" x:Name="QuietEnabled" Toggled="QuietEnabled_Toggled"
-                              AutomationProperties.Name="定时免打扰开关" />
-            </controls:LocalSettingsCard>
-
-            <StackPanel Spacing="8">
-                <TextBlock x:Name="ScheduleSectionHeader" Text="时间计划" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,4" />
-                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="12" Padding="20">
-                    <StackPanel x:Name="SchedulePanel" Spacing="16">
-                        <Grid ColumnSpacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="ScheduleSectionHeader" Text="时间计划" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <Expander x:Name="QuietExpander"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          IsExpanded="True"
+                          Padding="16,12">
+                    <Expander.Header>
+                        <Grid ColumnSpacing="16" Margin="0,6">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="6">
-                                <TextBlock x:Name="StartTimeLabel" Text="开始时间" FontWeight="SemiBold" />
-                                <TimePicker x:Name="StartTime" ClockIdentifier="24HourClock"
-                                            TimeChanged="ScheduleTimeChanged"
-                                            HorizontalAlignment="Stretch" />
+                            <FontIcon Grid.Column="0"
+                                      Glyph="&#xE708;"
+                                      FontSize="18"
+                                      Width="24"
+                                      VerticalAlignment="Center"
+                                      Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock x:Name="QuietHeaderText" Text="定时免打扰" />
+                                <TextBlock x:Name="QuietDescText"
+                                           FontSize="12"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Text="按选择的日期和时间暂停通知" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="6">
-                                <TextBlock x:Name="EndTimeLabel" Text="结束时间" FontWeight="SemiBold" />
-                                <TimePicker x:Name="EndTime" ClockIdentifier="24HourClock"
-                                            TimeChanged="ScheduleTimeChanged"
-                                            HorizontalAlignment="Stretch" />
-                            </StackPanel>
+                            <ToggleSwitch Grid.Column="2"
+                                          MinWidth="0"
+                                          x:Name="QuietEnabled"
+                                          Toggled="QuietEnabled_Toggled"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="定时免打扰开关" />
                         </Grid>
-                        <StackPanel Spacing="8">
-                            <TextBlock x:Name="RepeatDaysLabel" Text="重复日期" FontWeight="SemiBold" />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <CheckBox x:Name="Day0" Content="周一" Tag="0" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
-                                <CheckBox x:Name="Day1" Content="周二" Tag="1" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
-                                <CheckBox x:Name="Day2" Content="周三" Tag="2" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
-                                <CheckBox x:Name="Day3" Content="周四" Tag="3" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
-                                <CheckBox x:Name="Day4" Content="周五" Tag="4" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                    </Expander.Header>
+                    <Expander.Content>
+                        <StackPanel x:Name="SchedulePanel" Spacing="16" Padding="40,6,8,6">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="6">
+                                    <TextBlock x:Name="StartTimeLabel" Text="开始时间" FontWeight="SemiBold" />
+                                    <TimePicker x:Name="StartTime" ClockIdentifier="24HourClock"
+                                                TimeChanged="ScheduleTimeChanged"
+                                                HorizontalAlignment="Stretch" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6">
+                                    <TextBlock x:Name="EndTimeLabel" Text="结束时间" FontWeight="SemiBold" />
+                                    <TimePicker x:Name="EndTime" ClockIdentifier="24HourClock"
+                                                TimeChanged="ScheduleTimeChanged"
+                                                HorizontalAlignment="Stretch" />
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Name="RepeatDaysLabel" Text="重复日期" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <CheckBox x:Name="Day0" Content="周一" Tag="0" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                                    <CheckBox x:Name="Day1" Content="周二" Tag="1" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                                    <CheckBox x:Name="Day2" Content="周三" Tag="2" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                                    <CheckBox x:Name="Day3" Content="周四" Tag="3" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                                    <CheckBox x:Name="Day4" Content="周五" Tag="4" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <CheckBox x:Name="Day5" Content="周六" Tag="5" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                                    <CheckBox x:Name="Day6" Content="周日" Tag="6" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
+                                </StackPanel>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <CheckBox x:Name="Day5" Content="周六" Tag="5" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
-                                <CheckBox x:Name="Day6" Content="周日" Tag="6" Checked="WeekdayChanged" Unchecked="WeekdayChanged" />
-                            </StackPanel>
+                            <TextBlock x:Name="ScheduleStatus"
+                                       FontSize="12"
+                                       Style="{StaticResource MutedTextStyle}" />
                         </StackPanel>
-                        <TextBlock x:Name="ScheduleStatus"
-                                   Style="{StaticResource MutedTextStyle}" />
-                    </StackPanel>
-                </Border>
+                    </Expander.Content>
+                </Expander>
             </StackPanel>
         </StackPanel>
     </ScrollViewer>
