@@ -74,7 +74,10 @@ class UxPolishTests(unittest.TestCase):
             self.assertNotIn("Chat", FakeApp.cfg["icons"])
             self.assertEqual(FakeApp.cfg["icon_chars"]["Chat"], "CH")
             self.assertEqual(FakeApp.cfg["icon_colors"]["Chat"], "#07C160")
-            self.assertEqual(FakeApp.cfg["app_paths"]["Chat"]["executable_path"], str(exe.resolve()))
+            self.assertEqual(
+                Path(FakeApp.cfg["app_paths"]["Chat"]["executable_path"]).resolve(),
+                exe.resolve(),
+            )
 
     def test_resolve_app_preview_does_not_mutate_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
