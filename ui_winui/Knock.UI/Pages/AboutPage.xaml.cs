@@ -489,7 +489,7 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
             try
             {
                 string version = string.IsNullOrWhiteSpace(_state.Update.CurrentVersion)
-                    ? "1.6.2"
+                    ? "1.6.3"
                     : _state.Update.CurrentVersion;
                 var res = await _feedbackUploader.UploadAsync(
                     bundlePath,

@@ -4,6 +4,12 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.3] - 2026-12-22
+
+### Fixed
+- **Cross-process click-through on popup shadows and rounded corners**: separated native popups into a `WS_EX_TRANSPARENT` shadow layer and a tight rounded card layer synchronized atomically via `DeferWindowPos`, so buttons and controls behind a popup's shadow halo or outer rounded corners remain fully clickable across all Windows apps.
+- **Unified update action in About page**: consolidated Check / Download / Cancel / Install into a single morphing header button inside the Version & Updates card, removing the redundant second button row.
+
 ## [1.6.2] - 2026-12-22
 
 ### Changed
