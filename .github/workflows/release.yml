@@ -63,14 +63,14 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m venv .venv_build
           .venv_build\Scripts\python.exe -m pip install --upgrade pip
-          .venv_build\Scripts\python.exe -m pip install -r requirements-build.txt
+          .venv_build\Scripts\python.exe -m pip install -r packaging/requirements-build.txt
 
       - name: Resolve version and validate release tag
         id: meta
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $ver = (.venv_build\Scripts\python.exe -c "import version; print(version.APP_VERSION)").Trim()
+          $ver = (.venv_build\Scripts\python.exe -c "import sys; sys.path.insert(0, 'src'); import version; print(version.APP_VERSION)").Trim()
           if ($env:GITHUB_REF_TYPE -eq "tag") {
             $tag = $env:GITHUB_REF_NAME
           } else {
@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          .venv_build\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+          .venv_build\Scripts\python.exe -m unittest discover -s tests -t . -p "test_*.py"
 
       - name: Build official Knock installer
         shell: pwsh
@@ -201,7 +201,7 @@ jobs:
             --cache-control "no-cache, max-age=60"
 
           Write-Host "Verifying live Cloudflare R2 update manifest via update_client..."
-          .venv_build\Scripts\python.exe -c "from update_client import fetch_latest_release; info = fetch_latest_release(); assert info.version == '$ver', f'Expected {info.version} == $ver'; assert info.sha256 == '$sha'.lower(), 'SHA mismatch'; print(f'[OK] Live R2 verified: v{info.version} -> {info.url} ({info.size} B)')"
+          .venv_build\Scripts\python.exe -c "import sys; sys.path.insert(0, 'src'); from update_client import fetch_latest_release; info = fetch_latest_release(); assert info.version == '$ver', f'Expected {info.version} == $ver'; assert info.sha256 == '$sha'.lower(), 'SHA mismatch'; print(f'[OK] Live R2 verified: v{info.version} -> {info.url} ({info.size} B)')"
 
           @(
             "### Cloudflare R2 Sync Completed"

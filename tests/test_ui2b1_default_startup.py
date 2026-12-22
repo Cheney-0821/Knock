@@ -77,7 +77,7 @@ class TestDefaultStartup(unittest.TestCase):
             with patch.dict(os.environ, {'KNOCK_DEV_DATA_DIR': temp}):
                 with patch.object(sys, 'argv', ['main.py']):
                     spec = importlib.util.spec_from_file_location('core_settings_ui2b1_isolated',
-                                                                  ROOT / 'core_settings.py')
+                                                                  ROOT / 'src' / 'core_settings.py')
                     mod = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(mod)
                     self.assertEqual(mod._DATA_DIR, os.path.abspath(temp))
@@ -86,7 +86,7 @@ class TestDefaultStartup(unittest.TestCase):
 class TestWinuiDiscovery(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        source = (ROOT / 'headless_core.py').read_text(encoding='utf-8')
+        source = (ROOT / 'src' / 'headless_core.py').read_text(encoding='utf-8')
         tree = ast.parse(source)
         core = next(x for x in tree.body if isinstance(x, ast.ClassDef)
                     and x.name == 'HeadlessCore')
@@ -95,7 +95,7 @@ class TestWinuiDiscovery(unittest.TestCase):
         namespace = {'os': os, 'sys': sys, 'Path': Path,
                      '_BASE': str(ROOT)}
         exec(compile(ast.Module(body=[method], type_ignores=[]),
-                     str(ROOT / 'headless_core.py'), 'exec'), namespace)
+                     str(ROOT / 'src' / 'headless_core.py'), 'exec'), namespace)
         cls.lookup = staticmethod(namespace['_find_winui_exe'])
         cls.namespace = namespace
 

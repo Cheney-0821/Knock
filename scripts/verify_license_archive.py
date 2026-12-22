@@ -131,10 +131,10 @@ def verify_archive(root: Path, *, require_provenance: bool = False) -> tuple[lis
         for legacy in legacy_files:
             errors.append(f"legacy or non-third-party file inside installer licenses directory: {legacy}")
 
-    setup_path = root / "setup.iss"
+    setup_path = root / "packaging" / "setup.iss"
     setup_text = ""
     if not setup_path.is_file():
-        errors.append("missing required installer source: setup.iss")
+        errors.append("missing required installer source: packaging/setup.iss")
     else:
         setup_text = setup_path.read_text(encoding="utf-8-sig", errors="replace")
         setup_lines = [" ".join(line.split()) for line in setup_text.splitlines()]

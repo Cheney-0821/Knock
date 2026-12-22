@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def load_adapter():
-    spec = importlib.util.spec_from_file_location('testable_update_adapter', ROOT / 'ui_bridge_adapter.py')
+    spec = importlib.util.spec_from_file_location('testable_update_adapter', ROOT / 'src' / 'ui_bridge_adapter.py')
     module = importlib.util.module_from_spec(spec)
     # No native HWND/COM imports for adapter unit tests; popup is not touched.
     with patch.dict(sys.modules, {'popup': types.ModuleType('popup')}):

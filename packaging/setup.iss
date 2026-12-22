@@ -2,6 +2,8 @@
 ; Preserves legacy AppId=CheneyMsgNotifier so existing installations upgrade
 ; cleanly in-place, removing legacy binaries and shortcuts.
 [Setup]
+SourceDir=..
+OutputDir=Output
 AppName=Knock
 AppVersion=1.6.1
 AppVerName=Knock 1.6.1
@@ -11,7 +13,7 @@ AppId=CheneyMsgNotifier
 DefaultDirName={autopf}\Knock
 DefaultGroupName=Knock
 OutputBaseFilename=Knock_v1.6.1_Setup
-SetupIconFile=app.ico
+SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\Knock.exe
 Compression=lzma
 SolidCompression=yes
@@ -35,7 +37,7 @@ VersionInfoCopyright=Copyright (C) Cheney
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "zh"; MessagesFile: "compiler:Default.isl,setup_zh_cn.isl"
+Name: "zh"; MessagesFile: "compiler:Default.isl,packaging\setup_zh_cn.isl"
 
 [CustomMessages]
 en.LaunchKnock=Launch Knock

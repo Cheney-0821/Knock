@@ -131,6 +131,8 @@ class SettingsApp(MonitorCoreMixin):
         self.win.title("Knock"); self.win.geometry("840x620")
         try:
             ico = os.path.join(_BASE, "app.ico")
+            if not os.path.exists(ico):
+                ico = os.path.join(_BASE, "assets", "app.ico")
             if os.path.exists(ico):
                 self.win.iconbitmap(ico)
         except Exception: pass
@@ -547,6 +549,8 @@ class SettingsApp(MonitorCoreMixin):
         dlg.geometry(f"+{wx + ww//2 - 210}+{wy + wh//2 - 160}")
         try:
             ico = os.path.join(_BASE, "app.ico")
+            if not os.path.exists(ico):
+                ico = os.path.join(_BASE, "assets", "app.ico")
             if os.path.exists(ico): dlg.iconbitmap(ico)
         except Exception: pass
         tk.Label(dlg, text="发现新版本", font=("Microsoft YaHei", 14, "bold"),
@@ -1732,6 +1736,8 @@ class SettingsApp(MonitorCoreMixin):
     def _setup_tray(self):
         # 托盘图标：优先用 app.ico，找不到就自绘
         ico = os.path.join(_BASE, "app.ico")
+        if not os.path.exists(ico):
+            ico = os.path.join(_BASE, "assets", "app.ico")
         if os.path.exists(ico):
             img = Image.open(ico)
         else:

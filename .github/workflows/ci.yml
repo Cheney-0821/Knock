@@ -36,7 +36,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m venv .venv_ci
           .venv_ci\Scripts\python.exe -m pip install --upgrade pip
-          .venv_ci\Scripts\python.exe -m pip install -r requirements-build.txt
+          .venv_ci\Scripts\python.exe -m pip install -r packaging/requirements-build.txt
 
       - name: Run version and third-party license gates
         shell: pwsh
@@ -49,7 +49,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          .venv_ci\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+          .venv_ci\Scripts\python.exe -m unittest discover -s tests -t . -p "test_*.py"
 
       - name: Restore and build WinUI 3 frontend (Release x64)
         shell: pwsh

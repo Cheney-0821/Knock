@@ -151,7 +151,7 @@ class BackgroundUpdateTests(unittest.TestCase):
         self.assertFalse(store.reconcile_for_version('1.5.0'))
 
     def test_version_change_opens_winui_without_external_success_dialog(self):
-        core = (ROOT / 'headless_core.py').read_text(encoding='utf8')
+        core = (ROOT / 'src' / 'headless_core.py').read_text(encoding='utf8')
         tree = ast.parse(core)
         self.assertIn('self._launch_initial = self._launch_initial or self._was_upgraded', core)
         self.assertIn('update_completed_after_version_change', core)
@@ -187,7 +187,7 @@ class BackgroundUpdateTests(unittest.TestCase):
         import importlib.util
         import sys
         import types
-        spec = importlib.util.spec_from_file_location('ui2e_test_adapter', ROOT/'ui_bridge_adapter.py')
+        spec = importlib.util.spec_from_file_location('ui2e_test_adapter', ROOT / 'src' / 'ui_bridge_adapter.py')
         module = importlib.util.module_from_spec(spec)
         with mock.patch.dict(sys.modules, {'popup': types.ModuleType('popup')}):
             spec.loader.exec_module(module)

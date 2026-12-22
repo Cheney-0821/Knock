@@ -98,7 +98,7 @@ class PackagingTests(unittest.TestCase):
                 mod.stage_winui(publish, dist)
 
     def test_setup_keeps_upgrade_identity_and_closes_both(self):
-        text = (ROOT / 'setup.iss').read_text(encoding='utf-8')
+        text = (ROOT / 'packaging' / 'setup.iss').read_text(encoding='utf-8')
         ver = mod.APP_VERSION
         for token in ('AppId=CheneyMsgNotifier', 'UsePreviousAppDir=yes',
                       'AppName=Knock', f'AppVersion={ver}', 'Knock.UI.exe', 'Knock.exe',

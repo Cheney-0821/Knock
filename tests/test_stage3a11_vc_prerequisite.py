@@ -7,7 +7,7 @@ import unittest
 from scripts.runtime_collection import EXTERNAL_RUNTIME_NAMES
 
 ROOT = Path(__file__).resolve().parents[1]
-SETUP_PATH = ROOT / "setup.iss"
+SETUP_PATH = ROOT / "packaging" / "setup.iss"
 
 
 def section_text(source: str, section_name: str) -> str:

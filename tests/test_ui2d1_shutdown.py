@@ -11,11 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_shutdown():
-    tree = ast.parse((ROOT / 'headless_core.py').read_text(encoding='utf-8'))
+    tree = ast.parse((ROOT / 'src' / 'headless_core.py').read_text(encoding='utf-8'))
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'HeadlessCore')
     method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == '_shutdown')
     ns = {'subprocess': subprocess}
-    exec(compile(ast.Module(body=[method], type_ignores=[]), str(ROOT / 'headless_core.py'), 'exec'), ns)
+    exec(compile(ast.Module(body=[method], type_ignores=[]), str(ROOT / 'src' / 'headless_core.py'), 'exec'), ns)
     return ns['_shutdown']
 
 

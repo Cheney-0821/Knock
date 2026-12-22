@@ -77,7 +77,7 @@ class KnockLegacyMigrationTests(unittest.TestCase):
             self.assertEqual(data["duration"], 3)
 
     def test_setup_cleans_legacy_binaries_shortcuts_and_signals_both_owners(self):
-        setup = (ROOT / "setup.iss").read_text(encoding="utf-8-sig")
+        setup = (ROOT / "packaging" / "setup.iss").read_text(encoding="utf-8-sig")
         for marker in (
             'AppId=CheneyMsgNotifier',
             'Type: files; Name: "{app}\\消息通知助手.exe"',

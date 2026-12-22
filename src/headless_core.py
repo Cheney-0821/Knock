@@ -137,6 +137,8 @@ class HeadlessCore(MonitorCoreMixin):
 
     def _setup_tray(self):
         icon_path = os.path.join(_BASE, "app.ico")
+        if not os.path.isfile(icon_path):
+            icon_path = os.path.join(_BASE, "assets", "app.ico")
         if os.path.isfile(icon_path):
             img = Image.open(icon_path).convert("RGBA")
         else:

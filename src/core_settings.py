@@ -133,7 +133,7 @@ if getattr(_sys, 'frozen', False):
     _LEGACY_DATA_DIR = os.path.join(os.environ["APPDATA"], _LEGACY_APP_DATA_NAME)
     migrate_legacy_data_dir(_LEGACY_DATA_DIR, _DATA_DIR)
 else:
-    _BASE = os.path.dirname(os.path.abspath(__file__))
+    _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     _dev_data = os.environ.get("KNOCK_DEV_DATA_DIR") or os.environ.get("MSGNOTIFIER_DEV_DATA_DIR")
     if _dev_data:
         _DATA_DIR = os.path.abspath(_dev_data)

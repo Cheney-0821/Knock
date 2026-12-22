@@ -87,12 +87,12 @@
 
 ### 可复现构建步骤
 
-请在仅安装 `requirements-build.txt` 的隔离 Python 虚拟环境中构建，避免 PyInstaller 打包进无关的全局依赖：
+请在仅安装 `packaging/requirements-build.txt` 的隔离 Python 虚拟环境中构建，避免 PyInstaller 打包进无关的全局依赖：
 
 ```powershell
 py -3.14 -m venv .venv_build
-.venv_build\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv_build\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+.venv_build\Scripts\python.exe -m pip install -r packaging/requirements-build.txt
+.venv_build\Scripts\python.exe -m unittest discover -s tests -t . -p "test_*.py"
 .venv_build\Scripts\python.exe scripts/build_installer.py --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ```
 

@@ -87,12 +87,12 @@ Watch for alert sounds from the desktop apps you choose and surface clean, custo
 
 ### Reproducible build steps
 
-Use an isolated Python virtual environment containing only `requirements-build.txt` so unrelated packages are not collected by PyInstaller:
+Use an isolated Python virtual environment containing only `packaging/requirements-build.txt` so unrelated packages are not collected by PyInstaller:
 
 ```powershell
 py -3.14 -m venv .venv_build
-.venv_build\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv_build\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+.venv_build\Scripts\python.exe -m pip install -r packaging/requirements-build.txt
+.venv_build\Scripts\python.exe -m unittest discover -s tests -t . -p "test_*.py"
 .venv_build\Scripts\python.exe scripts/build_installer.py --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ```
 

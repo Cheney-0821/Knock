@@ -148,7 +148,7 @@ class UpdateDeliveryTests(unittest.TestCase):
                                   app_exe=self.path, log_file=self.path)
 
     def test_installer_does_not_globally_taskkill(self):
-        iss = (pathlib.Path(__file__).resolve().parents[1] / 'setup.iss').read_text(encoding='utf-8')
+        iss = (pathlib.Path(__file__).resolve().parents[1] / 'packaging' / 'setup.iss').read_text(encoding='utf-8')
         self.assertNotIn("Exec(ExpandConstant('{sys}\\taskkill.exe')", iss)
         self.assertIn('CloseApplications=yes', iss)
 
@@ -190,7 +190,7 @@ class UpdateDeliveryTests(unittest.TestCase):
         self.assertNotIn('Start-Process -FilePath $installer', notice)
 
     def test_restart_manager_includes_dll_files(self):
-        iss = (pathlib.Path(__file__).resolve().parents[1] / 'setup.iss').read_text(encoding='utf-8')
+        iss = (pathlib.Path(__file__).resolve().parents[1] / 'packaging' / 'setup.iss').read_text(encoding='utf-8')
         self.assertIn('CloseApplicationsFilter=*.exe,*.dll,*.chm', iss)
         self.assertIn('RestartApplications=no', iss)
 

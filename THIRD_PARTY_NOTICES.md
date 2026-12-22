@@ -4,7 +4,7 @@
 **最后核验日期：** 2026-12-21  
 **状态：** 30 份运行时许可归档来源已全部完成上游核验（`provenance_pending=0`），39 个 UCRT/API-set 系统组件由 Windows 10 `10.0.17763`+ 原生提供；Knock 原创代码采用 **MIT** 许可证；安装器按需下载经 SHA-256 校验的微软官方 VC++ v14 x64 运行库并以 `/passive` 方式安装，已在干净 Windows 10 22H2 x64 虚拟机完成全场景验证。
 
-本文件依据 `requirements.txt`、`requirements-build.txt`、`global.json`、`ui_winui/Knock.UI/packages.lock.json`、CPython `3.14.5` 上游构建配置（`PCbuild/python.props`、`Doc/license.rst`）、官方 `dotnet-runtime-10.0.9-win-x64.zip` 与实测合并目录 PE/签名扫描整理。第三方来源与 SHA-256 索引见 `licenses/third-party/SOURCES.md`，机器可读清单为 `licenses/third-party/SOURCES.json`。
+本文件依据 `packaging/requirements.txt`、`packaging/requirements-build.txt`、`global.json`、`ui_winui/Knock.UI/packages.lock.json`、CPython `3.14.5` 上游构建配置（`PCbuild/python.props`、`Doc/license.rst`）、官方 `dotnet-runtime-10.0.9-win-x64.zip` 与实测合并目录 PE/签名扫描整理。第三方来源与 SHA-256 索引见 `licenses/third-party/SOURCES.md`，机器可读清单为 `licenses/third-party/SOURCES.json`。
 
 ---
 
@@ -24,14 +24,14 @@
 | pycaw | `20251023` | MIT | **是** | `licenses/third-party/python/pycaw/20251023/LICENSE.txt` |
 | comtypes | `1.4.16` | MIT | **是** | `licenses/third-party/python/comtypes/1.4.16/LICENSE.txt` |
 | psutil | `7.2.2` | BSD-3-Clause | **是** | `licenses/third-party/python/psutil/7.2.2/LICENSE.txt` |
-| pystray | `0.19.5` | **LGPL-3.0-or-later**（含随包 GPL 参照） | **是** | `licenses/third-party/python/pystray/0.19.5/COPYING.LGPL`（wheel 原文 `7,656 B`）与 `licenses/third-party/python/pystray/0.19.5/COPYING`（`35,152 B`）；通过 `hooks/hook-pystray.py` 将全部 12 个 `.py` 以外部源码形式收集至 `_internal/pystray/`（`PYZ-00.pyz` 为 0）；替换与重打包说明见 `docs/licensing/references/pystray-repackaging-guide-draft.md` |
+| pystray | `0.19.5` | **LGPL-3.0-or-later**（含随包 GPL 参照） | **是** | `licenses/third-party/python/pystray/0.19.5/COPYING.LGPL`（wheel 原文 `7,656 B`）与 `licenses/third-party/python/pystray/0.19.5/COPYING`（`35,152 B`）；通过 `packaging/hooks/hook-pystray.py` 将全部 12 个 `.py` 以外部源码形式收集至 `_internal/pystray/`（`PYZ-00.pyz` 为 0）；替换与重打包说明见 `docs/licensing/references/pystray-repackaging-guide-draft.md` |
 | six | `1.17.0` | MIT | **是** | `licenses/third-party/python/six/1.17.0/LICENSE.txt` |
 | pywin32（仅核心运行时子集） | `311` | **BSD-style / PSF 衍生条款** | **是**（`_internal/win32/*.pyd`、`pywintypes314.dll`、`pythoncom314.dll`、`PYZ/win32com`） | 仅随运行时分发模块对应原文保留在归档：`licenses/third-party/python/pywin32/311/win32-License.txt`、`licenses/third-party/python/pywin32/311/com-License.txt`；`adodbapi`、`Pythonwin`、`win32ui.pyd`、`mfc140u.dll`、`Scintilla`、`MAPIStubLibrary`、`IDLE` 在隔离合并包与 `PYZ-00.pyz` 中均为 `0`，对应参考文件保留在 `docs/licensing/references/` |
 | Pillow | `12.2.0` | MIT-CMU + 内置原生编解码库 | **是** | `licenses/third-party/python/pillow/12.2.0/MIT-CMU.txt` 与 `licenses/third-party/python/pillow/12.2.0/THIRD-PARTY-LICENSES.txt`（覆盖 `_avif`/`_imaging`/`_imagingcms`/`_imagingft`/`_webp`） |
 | tkinterdnd2 | `0.4.3` | MIT（Python 封装） | **是** | `licenses/third-party/python/tkinterdnd2/0.4.3/LICENSE.txt` |
 | tkdnd（随 tkinterdnd2 分发） | `2.9.4` (Windows x64) | TkDnD 自定义宽松许可 | **是**（`_internal/tkinterdnd2/tkdnd/win-x64/libtkdnd2.9.4.dll` + 8 `.tcl`） | `licenses/third-party/tcl/tkdnd/2.9.4/LICENSE.terms`（`2,311 B`，SHA-256 `86501F2F...`，取自 `petasis/tkdnd` tag `tkdnd-release-test-v2.9.4` commit `61813a79...`；随附 `libtkdnd2.9.4.dll` 与 8 个 `.tcl` 已与官方 `tkdnd-2.9.4-windows-x64.zip` 逐字节匹配） |
 
-> **可复现构建要求：** 正式构建**必须**在仅安装 `requirements-build.txt` 的隔离 Python 3.14.5 虚拟环境中执行（避免 `comtypes._npsupport` 拉入 `numpy`/`PyYAML`/`charset_normalizer`），配合 `global.json`（`.NET SDK 10.0.301`）与 `dotnet restore --locked-mode` / `dotnet publish --no-restore`。
+> **可复现构建要求：** 正式构建**必须**在仅安装 `packaging/requirements-build.txt` 的隔离 Python 3.14.5 虚拟环境中执行（避免 `comtypes._npsupport` 拉入 `numpy`/`PyYAML`/`charset_normalizer`），配合 `global.json`（`.NET SDK 10.0.301`）与 `dotnet restore --locked-mode` / `dotnet publish --no-restore`。
 
 ---
 
@@ -60,10 +60,10 @@
 
 ## 4. 操作系统 UCRT 边界与外部 VC++ 运行库先决条件
 
-通过 `scripts/runtime_collection.py` 与 `Knock.spec` 精确过滤 `Analysis.binaries` 中 `41` 个顶层 MSVC/UCRT/API-set 二进制，合并产物中上述 `41` 个 DLL 均为 **`0`**，审计记录见 `docs/licensing/references/vcruntime-ucrt-redist-audit.md`：
+通过 `scripts/runtime_collection.py` 与 `packaging/Knock.spec` 精确过滤 `Analysis.binaries` 中 `41` 个顶层 MSVC/UCRT/API-set 二进制，合并产物中上述 `41` 个 DLL 均为 **`0`**，审计记录见 `docs/licensing/references/vcruntime-ucrt-redist-audit.md`：
 
-1. **Windows 10+ UCRT 与 API-Set 转发 DLL（`ucrtbase.dll` + 38 个 `api-ms-win-core/crt-*.dll`，共 39 项）**：软件最低支持 Windows 10 `10.0.17763`（`setup.iss` `MinVersion=10.0.17763`），上述文件属操作系统原生组件；PE 导入表审计确认全部非 WinUI 二进制均无 `ucrtbase.dll` 直接导入（与 WinUI `.NET 10` 同走系统 API-Set）。
-2. **Microsoft Visual C++ v14 Redistributable (x64)（`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`，共 2 项）**：安装包不再随应用分发这 2 个 DLL，亦不随安装包捆绑 `VC_redist.x64.exe`；`setup.iss` 在 `PrepareToInstall()` 前通过 `HKLM64\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64` 验证 `Installed=1` 且版本 `>= 14.42.34438.0`：已安装时离线直接跳过；缺失时在准备安装页告知微软许可条款（`https://aka.ms/VCRedistLicense`），由用户点击安装后直连微软官方 CDN 下载固定版本 `14.52.37029.0`、强制校验 SHA-256 并以 `/install /passive /norestart` 自动进度条完成安装，随后无缝续装本应用；`/VERYSILENT` / `/SUPPRESSMSGBOXES` 无人值守模式缺失时安全退出（退出码 7）；同时通过 `[InstallDelete]` 精确清理旧版遗留在 `{app}\_internal\` 下的 `41` 个历史运行库文件。
+1. **Windows 10+ UCRT 与 API-Set 转发 DLL（`ucrtbase.dll` + 38 个 `api-ms-win-core/crt-*.dll`，共 39 项）**：软件最低支持 Windows 10 `10.0.17763`（`packaging/setup.iss` `MinVersion=10.0.17763`），上述文件属操作系统原生组件；PE 导入表审计确认全部非 WinUI 二进制均无 `ucrtbase.dll` 直接导入（与 WinUI `.NET 10` 同走系统 API-Set）。
+2. **Microsoft Visual C++ v14 Redistributable (x64)（`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`，共 2 项）**：安装包不再随应用分发这 2 个 DLL，亦不随安装包捆绑 `VC_redist.x64.exe`；`packaging/setup.iss` 在 `PrepareToInstall()` 前通过 `HKLM64\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64` 验证 `Installed=1` 且版本 `>= 14.42.34438.0`：已安装时离线直接跳过；缺失时在准备安装页告知微软许可条款（`https://aka.ms/VCRedistLicense`），由用户点击安装后直连微软官方 CDN 下载固定版本 `14.52.37029.0`、强制校验 SHA-256 并以 `/install /passive /norestart` 自动进度条完成安装，随后无缝续装本应用；`/VERYSILENT` / `/SUPPRESSMSGBOXES` 无人值守模式缺失时安全退出（退出码 7）；同时通过 `[InstallDelete]` 精确清理旧版遗留在 `{app}\_internal\` 下的 `41` 个历史运行库文件。
 
 ---
 

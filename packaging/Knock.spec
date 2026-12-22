@@ -7,18 +7,19 @@ import os, sys
 datas = []
 
 # No bundled third-party application icons or Windows system fonts.
-_here = os.getcwd()
+_root = os.path.abspath(os.path.join(SPECPATH, '..'))
+_src = os.path.join(_root, 'src')
 # 应用图标与多语言词表
-ico = os.path.join(_here, 'app.ico')
+ico = os.path.join(_root, 'assets', 'app.ico')
 if os.path.exists(ico):
     datas.append((ico, '.'))
-locales_dir = os.path.join(_here, 'locales')
+locales_dir = os.path.join(_root, 'locales')
 if os.path.isdir(locales_dir):
     datas.append((locales_dir, 'locales'))
 
 a = Analysis(
-    ['main.py'],
-    pathex=[],
+    [os.path.join(_src, 'main.py')],
+    pathex=[_src],
     binaries=[],
     datas=datas,
     hiddenimports=[
@@ -29,7 +30,7 @@ a = Analysis(
         'tkinterdnd2',
         'popup_stack_layout',
     ],
-    hookspath=[os.path.join(_here, 'hooks')],
+    hookspath=[os.path.join(_root, 'packaging', 'hooks')],
     hooksconfig={},
     runtime_hooks=[],
     # Verified via PyInstaller xref: win32com.client uses late-bound WScript.Shell
@@ -41,7 +42,7 @@ a = Analysis(
 )
 # Windows 10+ provides UCRT; VC v14 is installed separately from Microsoft.
 # Limit removals to the audited top-level CRT/API-set backend binaries.
-sys.path.insert(0, _here)
+sys.path.insert(0, _root)
 from scripts.runtime_collection import filter_runtime_binaries
 a.binaries, external_runtime_removed = filter_runtime_binaries(a.binaries)
 for destination, source, kind in external_runtime_removed:
@@ -55,7 +56,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name='Knock',
-    icon=os.path.join(_here, 'app.ico'),
+    icon=ico,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

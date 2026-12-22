@@ -33,7 +33,8 @@ class LicenseArchiveTests(unittest.TestCase):
         (root / "THIRD_PARTY_NOTICES.md").write_text(
             "See licenses/third-party/SOURCES.md\n", encoding="utf-8"
         )
-        (root / "setup.iss").write_text(
+        (root / "packaging").mkdir(exist_ok=True)
+        (root / "packaging" / "setup.iss").write_text(
             '[Files]\n'
             'Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion\n'
             'Source: "THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion\n'
@@ -140,7 +141,7 @@ class LicenseArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.make_repo(root)
-            (root / "setup.iss").write_text('[Files]\n', encoding="utf-8")
+            (root / "packaging" / "setup.iss").write_text('[Files]\n', encoding="utf-8")
             errors, _ = verify_archive(root)
             self.assertTrue(any("recursive license archive copy" in item for item in errors))
 

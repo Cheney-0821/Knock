@@ -14,12 +14,12 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'src'))
 from version import APP_VERSION
 
 PROJECT = ROOT / 'ui_winui' / 'Knock.UI' / 'Knock.UI.csproj'
-SPEC = ROOT / 'Knock.spec'
-ISS = ROOT / 'setup.iss'
+SPEC = ROOT / 'packaging' / 'Knock.spec'
+ISS = ROOT / 'packaging' / 'setup.iss'
 DIST = ROOT / 'dist' / 'Knock'
 FRONTEND_RELATIVE = Path('_internal') / 'ui_winui' / 'Knock.UI'
 FRONTEND_EXE = 'Knock.UI.exe'

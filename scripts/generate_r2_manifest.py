@@ -22,8 +22,9 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for entry in (str(ROOT / "src"), str(ROOT)):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
 
 from scripts.runtime_collection import EXTERNAL_RUNTIME_NAMES
 from update_client import parse_manifest, verify_installer

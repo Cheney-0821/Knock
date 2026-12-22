@@ -24,7 +24,7 @@ class GdiIconExtractionTests(unittest.TestCase):
         self.dir = Path(self.tmp.name)
 
     def test_win_utils_has_no_win32ui_dependency(self):
-        src = (ROOT / 'win_utils.py').read_text(encoding='utf-8')
+        src = (ROOT / 'src' / 'win_utils.py').read_text(encoding='utf-8')
         tree = ast.parse(src)
         imported = set()
         for node in ast.walk(tree):
@@ -37,15 +37,15 @@ class GdiIconExtractionTests(unittest.TestCase):
 
     def test_hook_pystray_spec_and_builder_remediation_invariants(self):
         hook_spec = importlib.util.spec_from_file_location(
-            'hook_pystray_test', ROOT / 'hooks' / 'hook-pystray.py'
+            'hook_pystray_test', ROOT / 'packaging' / 'hooks' / 'hook-pystray.py'
         )
         hook_mod = importlib.util.module_from_spec(hook_spec)
         hook_spec.loader.exec_module(hook_mod)
         self.assertEqual('py', hook_mod.module_collection_mode)
 
-        spec_text = (ROOT / 'Knock.spec').read_text(encoding='utf-8')
+        spec_text = (ROOT / 'packaging' / 'Knock.spec').read_text(encoding='utf-8')
         self.assertNotIn("collect_data_files('tkinterdnd2')", spec_text)
-        self.assertIn("os.path.join(_here, 'hooks')", spec_text)
+        self.assertIn("os.path.join(_root, 'packaging', 'hooks')", spec_text)
         self.assertIn("'pywin'", spec_text)
         self.assertIn("'win32ui'", spec_text)
 

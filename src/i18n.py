@@ -33,7 +33,7 @@ def _locales_dir() -> Path:
         if internal.is_dir():
             return internal
         return exe_dir / "locales"
-    return Path(__file__).resolve().parent / "locales"
+    return Path(__file__).resolve().parents[1] / "locales"
 
 
 def detect_system_language() -> str:

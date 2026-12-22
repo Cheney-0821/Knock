@@ -20,8 +20,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION_FILE = ROOT / "version.py"
-SETUP_ISS = ROOT / "setup.iss"
+VERSION_FILE = ROOT / "src" / "version.py"
+SETUP_ISS = ROOT / "packaging" / "setup.iss"
 
 
 def load_app_metadata() -> tuple[str, str]:

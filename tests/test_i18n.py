@@ -55,7 +55,7 @@ class I18nCatalogTests(unittest.TestCase):
             txt = cs.read_text(encoding="utf-8")
             referenced.update(re.findall(r'Loc\.[TF]\("([a-z0-9_.]+)"', txt))
         for py_name in ("main.py", "headless_core.py", "update_handoff.py", "i18n.py"):
-            txt = (ROOT / py_name).read_text(encoding="utf-8")
+            txt = (ROOT / "src" / py_name).read_text(encoding="utf-8")
             referenced.update(re.findall(r'\bt\(["\']([a-z0-9_.]+)["\']', txt))
 
         self.assertTrue(referenced)
@@ -99,13 +99,13 @@ class I18nCatalogTests(unittest.TestCase):
             adapter.handle({"action": "set_language", "language": "fr-FR"})
 
     def test_setup_iss_has_bilingual_auto_detection(self):
-        setup = (ROOT / "setup.iss").read_text(encoding="utf-8-sig")
+        setup = (ROOT / "packaging" / "setup.iss").read_text(encoding="utf-8-sig")
         self.assertIn("ShowLanguageDialog=no", setup)
         self.assertIn("LanguageDetectionMethod=uilanguage", setup)
         self.assertIn('Name: "en"; MessagesFile: "compiler:Default.isl"', setup)
-        self.assertIn('Name: "zh"; MessagesFile: "compiler:Default.isl,setup_zh_cn.isl"', setup)
-        self.assertTrue((ROOT / "setup_zh_cn.isl").is_file())
-        zh_isl = (ROOT / "setup_zh_cn.isl").read_text(encoding="utf-8-sig")
+        self.assertIn('Name: "zh"; MessagesFile: "compiler:Default.isl,packaging\\setup_zh_cn.isl"', setup)
+        self.assertTrue((ROOT / "packaging" / "setup_zh_cn.isl").is_file())
+        zh_isl = (ROOT / "packaging" / "setup_zh_cn.isl").read_text(encoding="utf-8-sig")
         self.assertIn("LanguageID=$0804", zh_isl)
 
 
