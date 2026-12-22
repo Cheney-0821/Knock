@@ -16,7 +16,7 @@ Watch for alert sounds from the desktop apps you choose and surface clean, custo
   <a href="https://github.com/Cheney-0821/Knock/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Cheney-0821/Knock?style=flat-square&color=2e8b57&label=release" /></a>
 </p>
 
-**[Download for Windows](https://github.com/Cheney-0821/Knock/releases/latest)** · **[GitHub Releases](https://github.com/Cheney-0821/Knock/releases)** · **[简体中文](README.zh-CN.md)**
+**[Website](https://knock.cheneylab.cn/)** · **[Download for Windows](https://knock.cheneylab.cn/download/)** · **[GitHub Releases](https://github.com/Cheney-0821/Knock/releases)** · **[简体中文](README.zh-CN.md)**
 
 <sub>Windows x64 · MIT License · Supports Windows 10 (1809+) and Windows 11</sub>
 
@@ -64,7 +64,7 @@ Watch for alert sounds from the desktop apps you choose and surface clean, custo
 
 ## Get started
 
-1. **Download** the latest Windows x64 installer (`Knock_v1.6.0_Setup.exe`) from **[GitHub Releases](https://github.com/Cheney-0821/Knock/releases/latest)**.
+1. **Download** the latest Windows x64 installer from the **[official website](https://knock.cheneylab.cn/)** or **[GitHub Releases](https://github.com/Cheney-0821/Knock/releases/latest)**.
 2. **Run the installer.** If your PC does not already have Microsoft Visual C++ v14 Redistributable (x64) installed, Setup discloses the Microsoft license terms, downloads the verified official runtime directly from Microsoft, and installs it automatically before finishing.
 3. **Add the apps you want to watch.** Drag a desktop shortcut (`.lnk`) or executable (`.exe`) into Knock, or click **Add app** to pick from currently running apps.
 

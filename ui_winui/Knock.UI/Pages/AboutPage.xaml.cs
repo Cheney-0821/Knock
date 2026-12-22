@@ -94,7 +94,7 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         PageTitleText.Text = Loc.T("about.title");
         AppSummaryText.Text = Loc.T("about.summary");
         GitHubLinkButton.Content = Loc.T("about.link_github");
-        ReleasesLinkButton.Content = Loc.T("about.link_releases");
+        WebsiteLinkButton.Content = Loc.T("about.link_website");
         VersionSectionHeader.Text = Loc.T("about.version_section");
         AutoDownloadTitleText.Text = Loc.T("about.auto_download_header");
         AutoDownloadDescText.Text = Loc.T("about.auto_download_desc");
@@ -493,7 +493,7 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
             try
             {
                 string version = string.IsNullOrWhiteSpace(_state.Update.CurrentVersion)
-                    ? "1.6.1"
+                    ? "1.6.2"
                     : _state.Update.CurrentVersion;
                 var res = await _feedbackUploader.UploadAsync(
                     bundlePath,

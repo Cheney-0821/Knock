@@ -11,18 +11,16 @@ import re
 
 APP_NAME = "Knock"
 APP_TAGLINE = "A lightweight notification companion for Windows."
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.6.2"
 
-# Public update repo — used by auto-update check and download
-UPDATE_REPO = "Cheney-0821/msg-notifier-site"
+# Public update repo — used by release/fallback links
+UPDATE_REPO = "Cheney-0821/Knock"
 UPDATE_RELEASES_URL = f"https://github.com/{UPDATE_REPO}/releases"
 UPDATE_LATEST_RELEASE_API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
-UPDATE_LATEST_INSTALLER_URL = (
-    f"https://github.com/{UPDATE_REPO}/releases/latest/download/MsgNotifierSetup.exe"
-)
+UPDATE_LATEST_INSTALLER_URL = "https://knock.cheneylab.cn/download/"
 
-# Public site — manual download fallback
-PUBLIC_SITE_URL = "https://cheney-0821.github.io/msg-notifier-site/"
+# Public site — official website & manual download entry
+PUBLIC_SITE_URL = "https://knock.cheneylab.cn/"
 PUBLIC_RELEASES_URL = f"https://github.com/{UPDATE_REPO}/releases"
 PUBLIC_LATEST_INSTALLER_URL = UPDATE_LATEST_INSTALLER_URL
 

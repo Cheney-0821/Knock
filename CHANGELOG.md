@@ -4,6 +4,13 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.2] - 2026-12-22
+
+### Changed
+- **Official website link in About page**: replaced the Releases link in the About hero section with a direct **Website / 官网** link to [knock.cheneylab.cn](https://knock.cheneylab.cn/), and updated project metadata and privacy disclosures accordingly.
+- **Install update dialog emphasis**: styled the **Install / 立即安装** primary button in the ready-to-install update prompt with Windows accent styling.
+- **Cleaner repository structure**: organized Python source modules under `src/`, packaging assets under `packaging/`, and icons under `assets/`.
+
 ## [1.6.1] - 2026-12-21
 
 ### Added

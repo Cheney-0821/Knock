@@ -16,7 +16,7 @@
   <a href="https://github.com/Cheney-0821/Knock/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/Cheney-0821/Knock?style=flat-square&color=2e8b57&label=release" /></a>
 </p>
 
-**[下载 Windows 安装包](https://github.com/Cheney-0821/Knock/releases/latest)** · **[GitHub 发布页](https://github.com/Cheney-0821/Knock/releases)** · **[English](README.md)**
+**[官方网站](https://knock.cheneylab.cn/)** · **[下载 Windows 安装包](https://knock.cheneylab.cn/download/)** · **[GitHub 发布页](https://github.com/Cheney-0821/Knock/releases)** · **[English](README.md)**
 
 <sub>Windows x64 · MIT 许可证 · 支持 Windows 10 (1809+) 与 Windows 11</sub>
 
@@ -64,7 +64,7 @@
 
 ## 快速开始
 
-1. 前往 **[GitHub Releases](https://github.com/Cheney-0821/Knock/releases/latest)** 下载最新版 Windows x64 安装包（`Knock_v1.6.0_Setup.exe`）。
+1. 前往 **[官方网站](https://knock.cheneylab.cn/)** 或 **[GitHub Releases](https://github.com/Cheney-0821/Knock/releases/latest)** 下载最新版 Windows x64 安装包。
 2. **运行安装程序。** 如果系统尚未安装所需的 Microsoft Visual C++ v14 (x64) 运行库，安装程序会在准备安装页展示微软许可说明，并直连微软官方节点下载经 SHA-256 校验的安装包自动完成安装。
 3. **添加需要监听的应用。** 将应用快捷方式（`.lnk`）或程序文件（`.exe`）拖入界面，或点击 **添加应用** 从当前运行程序中选择。
 

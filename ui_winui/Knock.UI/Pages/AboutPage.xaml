@@ -30,9 +30,9 @@
                                          Tag="https://github.com/Cheney-0821/Knock"
                                          Click="OpenExternalLink_Click"
                                          Padding="8,4" />
-                        <HyperlinkButton x:Name="ReleasesLinkButton"
-                                         Content="发布页"
-                                         Tag="https://github.com/Cheney-0821/Knock/releases"
+                        <HyperlinkButton x:Name="WebsiteLinkButton"
+                                         Content="官网"
+                                         Tag="https://knock.cheneylab.cn/"
                                          Click="OpenExternalLink_Click"
                                          Padding="8,4" />
                     </StackPanel>
@@ -61,7 +61,7 @@
                                       VerticalAlignment="Center"
                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock x:Name="VersionHeaderText" Text="版本 1.6.1" />
+                                <TextBlock x:Name="VersionHeaderText" Text="版本 1.6.2" />
                                 <TextBlock x:Name="UpdateStatusText"
                                            FontSize="12"
                                            Style="{StaticResource MutedTextStyle}"

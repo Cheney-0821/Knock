@@ -110,7 +110,7 @@
   "about.version_fmt": "v{0} · A lightweight notification companion for Windows.",
   "about.summary": "Knock watches alert sounds from your chosen Windows apps and surfaces clean floating popups, with custom app badges, quiet hours, and system tray support.",
   "about.link_github": "GitHub",
-  "about.link_releases": "Releases",
+  "about.link_website": "Website",
   "about.version_section": "Version & updates",
   "about.version_header_fmt": "Version {0}",
   "about.prefs_header": "Appearance & language",

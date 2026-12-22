@@ -110,7 +110,7 @@
   "about.version_fmt": "v{0} · 轻量级 Windows 消息提醒助手",
   "about.summary": "Knock 监听指定 Windows 应用的提示音并弹出清爽桌面提醒。支持自定义应用图标、定时免打扰与系统托盘驻留。",
   "about.link_github": "GitHub",
-  "about.link_releases": "发布页",
+  "about.link_website": "官网",
   "about.version_section": "版本和更新",
   "about.version_header_fmt": "版本 {0}",
   "about.prefs_header": "外观与语言",
