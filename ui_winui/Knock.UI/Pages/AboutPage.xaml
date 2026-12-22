@@ -67,11 +67,28 @@
                                            Style="{StaticResource MutedTextStyle}"
                                            Text="检查是否有新版本可用。" />
                             </StackPanel>
-                            <Button Grid.Column="2"
-                                    x:Name="CheckUpdateButton"
-                                    Content="检查更新"
-                                    Click="CheckUpdate_Click"
-                                    VerticalAlignment="Center" />
+                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                                <Button x:Name="CheckUpdateButton"
+                                        Content="检查更新"
+                                        Click="CheckUpdate_Click" />
+                                <Button x:Name="DownloadUpdateButton"
+                                        Content="下载更新"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Click="DownloadUpdate_Click"
+                                        IsEnabled="False"
+                                        Visibility="Collapsed" />
+                                <Button x:Name="CancelDownloadButton"
+                                        Content="取消下载"
+                                        Click="CancelDownload_Click"
+                                        IsEnabled="False"
+                                        Visibility="Collapsed" />
+                                <Button x:Name="InstallUpdateButton"
+                                        Content="安装并重启"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Click="InstallUpdate_Click"
+                                        IsEnabled="False"
+                                        Visibility="Collapsed" />
+                            </Grid>
                         </Grid>
                     </Expander.Header>
                     <Expander.Content>
@@ -91,18 +108,6 @@
                             <ProgressBar x:Name="DownloadProgress"
                                          Minimum="0" Maximum="100" Height="4"
                                          Visibility="Collapsed" />
-                            <StackPanel x:Name="UpdateActionsPanel"
-                                        Orientation="Horizontal"
-                                        Spacing="8"
-                                        Visibility="Collapsed">
-                                <Button x:Name="DownloadUpdateButton" Content="下载更新"
-                                        Click="DownloadUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
-                                <Button x:Name="CancelDownloadButton" Content="取消下载"
-                                        Click="CancelDownload_Click" IsEnabled="False" Visibility="Collapsed" />
-                                <Button x:Name="InstallUpdateButton" Content="安装并重启"
-                                        Style="{StaticResource AccentButtonStyle}"
-                                        Click="InstallUpdate_Click" IsEnabled="False" Visibility="Collapsed" />
-                            </StackPanel>
                         </StackPanel>
                     </Expander.Content>
                 </Expander>

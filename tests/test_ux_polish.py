@@ -114,6 +114,10 @@ class UxPolishTests(unittest.TestCase):
         self.assertIn("WebsiteLinkButton", about)
         self.assertNotIn("ReleasesLinkButton", about)
         self.assertIn("UpdateExpander", about)
+        self.assertNotIn("UpdateActionsPanel", about)
+        header_section = about.split("<Expander.Header>", 1)[1].split("</Expander.Header>", 1)[0]
+        for btn in ("CheckUpdateButton", "DownloadUpdateButton", "CancelDownloadButton", "InstallUpdateButton"):
+            self.assertIn(btn, header_section)
         self.assertIn("DiagnosticsExpander", about)
         self.assertIn("FeedbackCard", about)
         self.assertIn("AutoDownloadCheckBox", about)

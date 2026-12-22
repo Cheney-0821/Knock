@@ -143,23 +143,19 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         bool installing = u.DownloadStatus == "installing";
         bool available = u.LastCheckResult == "update_available";
         bool latest = u.LastCheckResult is "no_update" or "current_newer_than_latest";
+        bool readyToInstall = available && !downloading && !installing && u.ReadyToInstall && u.CanInstall;
+        bool canDownload = available && !downloading && !installing && !u.ReadyToInstall;
+        bool showCheck = !installing && !downloading && !readyToInstall && !canDownload;
 
-        // Never render disabled actions for an unavailable state.
-        CheckUpdateButton.Visibility = downloading || installing ? Visibility.Collapsed : Visibility.Visible;
-        CheckUpdateButton.IsEnabled = u.LastCheckResult != "checking";
-        DownloadUpdateButton.Visibility = available && !downloading && !installing
-            && !u.ReadyToInstall ? Visibility.Visible : Visibility.Collapsed;
-        DownloadUpdateButton.IsEnabled = DownloadUpdateButton.Visibility == Visibility.Visible;
-        CancelDownloadButton.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
-        CancelDownloadButton.IsEnabled = downloading;
-        InstallUpdateButton.Visibility = available && u.ReadyToInstall && u.CanInstall
-            ? Visibility.Visible : Visibility.Collapsed;
-        InstallUpdateButton.IsEnabled = InstallUpdateButton.Visibility == Visibility.Visible;
-
-        bool anyAction = DownloadUpdateButton.Visibility == Visibility.Visible
-            || CancelDownloadButton.Visibility == Visibility.Visible
-            || InstallUpdateButton.Visibility == Visibility.Visible;
-        UpdateActionsPanel.Visibility = anyAction ? Visibility.Visible : Visibility.Collapsed;
+        // Single morphing primary action in the Expander header (mutually exclusive).
+        CheckUpdateButton.Visibility = showCheck ? Visibility.Visible : Visibility.Collapsed;
+        CheckUpdateButton.IsEnabled = showCheck && u.LastCheckResult != "checking";
+        DownloadUpdateButton.Visibility = canDownload ? Visibility.Visible : Visibility.Collapsed;
+        DownloadUpdateButton.IsEnabled = canDownload;
+        CancelDownloadButton.Visibility = !installing && downloading ? Visibility.Visible : Visibility.Collapsed;
+        CancelDownloadButton.IsEnabled = !installing && downloading;
+        InstallUpdateButton.Visibility = readyToInstall ? Visibility.Visible : Visibility.Collapsed;
+        InstallUpdateButton.IsEnabled = readyToInstall;
 
         DownloadProgress.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
         DownloadProgress.IsIndeterminate = u.DownloadStatus == "preparing" || u.DownloadTotalBytes <= 0;
