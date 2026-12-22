@@ -118,6 +118,8 @@ class UxPolishTests(unittest.TestCase):
         self.assertIn("QuietExpander", quiet)
         self.assertIn("HeaderIconGlyph=", overview)
         self.assertEqual(appearance.count("HeaderIconGlyph="), 4)
+        about_cs = (ROOT / "ui_winui" / "Knock.UI" / "Pages" / "AboutPage.xaml.cs").read_text(encoding="utf-8")
+        self.assertNotIn("DefaultButton = ContentDialogButton.Close", about_cs)
         self.assertIn("https://knock-feedback.cheneylab.cn/api/feedback", uploader)
         self.assertIn("X-Knock-Consent", uploader)
         self.assertIn("AllowAutoRedirect = false", uploader)

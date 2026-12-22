@@ -250,8 +250,9 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
             Title = Loc.T("about.install_confirm_title"),
             Content = Loc.T("about.install_confirm_content"),
             PrimaryButtonText = Loc.T("about.install_update_btn"),
+            PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"],
             CloseButtonText = Loc.T("about.install_confirm_later"),
-            DefaultButton = ContentDialogButton.Close
+            DefaultButton = ContentDialogButton.Primary
         };
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
         var window = MainWindow.CurrentWindow;
