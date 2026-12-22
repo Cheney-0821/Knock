@@ -89,15 +89,17 @@ def show_popup(app_name, message="", position="右下", duration=5, sound=True,
     记录并回退旧 Tk 队列。"""
     if USE_NATIVE_POPUP:
         try:
-            img = _render_native_card(app_name, message, style, rounded,
-                                      icon_char, icon_path, icon_color)
+            card_img, shadow_img = _render_native_card_layers(
+                app_name, message, style, rounded,
+                icon_char, icon_path, icon_color)
             dur_ms = int(duration * 1000) if duration and duration > 0 else 0
             ok = _get_native_backend().show(
-                img, dur_ms, position,
+                card_img, dur_ms, position,
                 card_rect=(_NATIVE_PAD[0], _NATIVE_PAD[2],
                            _NATIVE_CARD_W, _NATIVE_CARD_H),
                 on_click=(lambda: _open_im_for(app_name, proc_name)),
-                on_status=diagnostic_callback)
+                on_status=diagnostic_callback,
+                shadow_image=shadow_img)
             if not ok:
                 raise RuntimeError("native submission failed")
             sound_result = "disabled" if not sound else "played"
@@ -336,10 +338,19 @@ def _open_im_for(app_name, proc_name):
     print(f"[click] OPEN_IM_END {int((_t.time() - t0) * 1000)}ms")
 
 
-def _render_native_card(app_name, message, style, rounded, icon_char,
-                        icon_path, icon_color=None):
-    """正式视觉（沿用 _render_banner 的图标/字体/配色）+ Native 阴影。
-    返回最终尺寸（520x176）RGBA PIL 图（含透明边距与柔和阴影）。"""
+def _render_native_card_layers(app_name, message, style, rounded, icon_char,
+                               icon_path, icon_color=None):
+    """Render separated (card_img, shadow_img) layers for Win32 click-through.
+
+    - card_img (440x96 RGBA): clickable card only; outside rounded corners has
+      strictly alpha=0 (BOX-downsampled outer alpha avoids LANCZOS ringing),
+      so Windows natively passes cross-process clicks through corner cutouts.
+    - shadow_img (520x176 RGBA): soft Gaussian shadow only, rendered on a
+      WS_EX_TRANSPARENT HWND directly beneath the card HWND so the entire
+      36-44px shadow halo is 100% OS-level cross-process click-through.
+      The solid card interior (inset 1px) is knocked out of the shadow so
+      fade-out never reveals a dark box behind the translucent card.
+    """
     from PIL import ImageFilter
 
     pad_l, pad_r, pad_t, pad_b = _NATIVE_PAD
@@ -365,42 +376,53 @@ def _render_native_card(app_name, message, style, rounded, icon_char,
         cf, tf, sf, tif = ((252,251,249,255),(29,29,31,255),
                            (122,122,122,255),(152,152,157,255))
 
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-
-    # ---- 阴影：全画布 mask -> GaussianBlur -> putalpha（无 threshold/clamp） ----
+    # ---- 阴影层：全画布 mask -> GaussianBlur -> 镂空卡片内部 ----
     mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
         [cx, cy + offset, cx + cw - 1, cy + offset + ch - 1],
         radius=cr if rounded else 0, fill=255)
     blurred = mask.filter(ImageFilter.GaussianBlur(blur))
+    shadow_alpha = blurred.point(lambda v: int(v * _NATIVE_PEAK / 255.0))
+    # Inset 1 final px so the 1px anti-aliased card border blends seamlessly
+    # over the shadow at rest while fade-out stays clean inside the card.
+    inset = S
+    ImageDraw.Draw(shadow_alpha).rounded_rectangle(
+        [cx + inset, cy + inset, cx + cw - 1 - inset, cy + ch - 1 - inset],
+        radius=max(0, cr - inset) if rounded else 0, fill=0)
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    shadow.putalpha(blurred.point(lambda v: int(v * _NATIVE_PEAK / 255.0)))
-    img.alpha_composite(shadow)
+    shadow.putalpha(shadow_alpha)
+    shadow_img = shadow.resize((win_w, win_h), Image.Resampling.LANCZOS)
 
-    # ---- 主体卡片 ----
-    card = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(card).rounded_rectangle(
-        [cx, cy, cx + cw - 1, cy + ch - 1],
+    # ---- 卡片层（仅 440x96 实体卡片，无外围阴影边距） ----
+    card_4x = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    ImageDraw.Draw(card_4x).rounded_rectangle(
+        [0, 0, cw - 1, ch - 1],
         radius=cr if rounded else 0, fill=cf)
-    img.alpha_composite(card)
 
-    draw = ImageDraw.Draw(img)
+    # Exact outer silhouette mask (BOX downsample has zero Lanczos ringing,
+    # guaranteeing alpha == 0 outside rounded corners for OS click-through).
+    card_mask_4x = Image.new("L", (cw, ch), 0)
+    ImageDraw.Draw(card_mask_4x).rounded_rectangle(
+        [0, 0, cw - 1, ch - 1],
+        radius=cr if rounded else 0, fill=255)
+
+    draw = ImageDraw.Draw(card_4x)
 
     # ---- Phase 1B 布局（卡片内坐标）：icon 48px @(18,24)，text @80 ----
     ico_size = _NATIVE_ICON_SIZE * S
-    icx = (pad_l + _NATIVE_ICON_X) * S + ico_size // 2    # 图标中心
-    icy = (pad_t + _NATIVE_ICON_Y) * S + ico_size // 2
-    tx = (pad_l + _NATIVE_TEXT_X) * S
-    title_y = (pad_t + _NATIVE_TITLE_Y) * S
-    body_y = (pad_t + _NATIVE_BODY_Y) * S
-    time_x_right = (pad_l + _NATIVE_CARD_W - _NATIVE_RIGHT_PAD) * S
+    icx = _NATIVE_ICON_X * S + ico_size // 2    # 图标中心
+    icy = _NATIVE_ICON_Y * S + ico_size // 2
+    tx = _NATIVE_TEXT_X * S
+    title_y = _NATIVE_TITLE_Y * S
+    body_y = _NATIVE_BODY_Y * S
+    time_x_right = (_NATIVE_CARD_W - _NATIVE_RIGHT_PAD) * S
 
     if icon_path and os.path.exists(icon_path):
         try:
             # 保持原图比例与 mask，不强制圆形
             icon_square = _popup_avatar_from_cache(icon_path, ico_size)
-            img.alpha_composite(icon_square,
-                                (icx - ico_size // 2, icy - ico_size // 2))
+            card_4x.alpha_composite(icon_square,
+                                    (icx - ico_size // 2, icy - ico_size // 2))
         except Exception:
             icon_path = None
 
@@ -413,7 +435,7 @@ def _render_native_card(app_name, message, style, rounded, icon_char,
         ch_ = icon_char if icon_char else (app_name[0] if app_name else "?")
         fs2 = (16 if len(ch_) > 1 else 22) * S
         _draw_avatar_glyph(ib_draw, ico_size // 2, ico_size // 2, ch_, fs2, app_name)
-        img.paste(ib, (icx - ico_size // 2, icy - ico_size // 2), ib)
+        card_4x.paste(ib, (icx - ico_size // 2, icy - ico_size // 2), ib)
 
     # ---- 文字（正式字体）：标题/正文左对齐 @tx，时间右对齐弱化 ----
     fn = _font(17 * S, bold=True)
@@ -425,7 +447,21 @@ def _render_native_card(app_name, message, style, rounded, icon_char,
     draw.text((time_x_right - (tb[2] - tb[0]), title_y),
               ts, fill=tif, font=ft)
 
-    return img.resize((win_w, win_h), Image.Resampling.LANCZOS)
+    card_img = card_4x.resize((_NATIVE_CARD_W, _NATIVE_CARD_H), Image.Resampling.LANCZOS)
+    card_alpha = card_mask_4x.resize((_NATIVE_CARD_W, _NATIVE_CARD_H), Image.Resampling.BOX)
+    card_img.putalpha(card_alpha)
+    return card_img, shadow_img
+
+
+def _render_native_card(app_name, message, style, rounded, icon_char,
+                        icon_path, icon_color=None):
+    """正式视觉（沿用 _render_banner 的图标/字体/配色）+ Native 阴影。
+    返回最终尺寸（520x176）RGBA PIL 图（含透明边距与柔和阴影）。"""
+    card_img, shadow_img = _render_native_card_layers(
+        app_name, message, style, rounded, icon_char, icon_path, icon_color)
+    composed = shadow_img.copy()
+    composed.alpha_composite(card_img, (_NATIVE_PAD[0], _NATIVE_PAD[2]))
+    return composed
 
 
 def _render_banner(app_name, message, style, rounded, icon_char, icon_path, icon_color=None):

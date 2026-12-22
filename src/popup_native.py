@@ -38,6 +38,7 @@ from PIL import Image
 WS_POPUP                = 0x80000000
 
 WS_EX_LAYERED           = 0x00080000
+WS_EX_TRANSPARENT       = 0x00000020
 WS_EX_TOPMOST           = 0x00000008
 WS_EX_TOOLWINDOW        = 0x00000080
 WS_EX_NOACTIVATE        = 0x08000000
@@ -253,6 +254,19 @@ user32.SetWindowPos.argtypes = [
     UINT,
 ]
 
+user32.BeginDeferWindowPos.restype = HANDLE
+user32.BeginDeferWindowPos.argtypes = [ctypes.c_int]
+
+user32.DeferWindowPos.restype = HANDLE
+user32.DeferWindowPos.argtypes = [
+    HANDLE, HWND, HWND,
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    UINT,
+]
+
+user32.EndDeferWindowPos.restype = BOOL
+user32.EndDeferWindowPos.argtypes = [HANDLE]
+
 user32.GetMessageW.restype = BOOL
 user32.GetMessageW.argtypes = [ctypes.POINTER(MSG), HWND, UINT, UINT]
 
@@ -465,6 +479,8 @@ class NativePopupBackend:
         # 避免阻塞 Native message pump（busy 鼠标根因）。
         self._click_q = collections.deque()
         self._click_q_lock = threading.Lock()
+        self._click_wake = threading.Event()
+        self._click_stop = threading.Event()
         self._click_thread = threading.Thread(
             target=self._click_worker, daemon=True, name="popup-click")
         self._click_thread.start()
@@ -472,11 +488,14 @@ class NativePopupBackend:
     # ---------------- 公共 API ----------------
 
     def show(self, image, duration_ms, position="右下", card_rect=None,
-             on_click=None, on_status=None):
+             on_click=None, on_status=None, shadow_image=None):
         """
-        从任意线程调用。image: final 尺寸 RGBA PIL 图（含阴影与透明边距）。
-        card_rect: 图像内卡片 (x, y, w, h)，用于可见卡片定位；None 时默认
-        整个图像视为卡片。
+        从任意线程调用。
+        - 双层穿透模式（shadow_image 不为 None）：image 为仅卡片 RGBA 图（440x96），
+          shadow_image 为含外围阴影的完整画布 RGBA 图（520x176），card_rect 为卡片
+          在 shadow_image 内的 (x, y, w, h)。阴影画在 WS_EX_TRANSPARENT 窗口上，
+          实现操作系统级跨进程鼠标/悬停/滚轮穿透。
+        - 兼容单层模式（shadow_image 为 None）：image 为完整图像，card_rect 为图像内卡片矩形。
 
         失败语义（Phase 1B.4 ownership）:
           - Native thread 未 ready / 初始化失败 / 已死亡 → raise RuntimeError
@@ -488,18 +507,31 @@ class NativePopupBackend:
         每个 request 只有一个最终 owner：Native 或 Tk fallback，不会双显示。
         """
         self._ensure_thread()          # 失败 raise RuntimeError
-        if card_rect is None:
-            card_rect = (0, 0, image.size[0], image.size[1])
+        if shadow_image is not None:
+            canvas_size = shadow_image.size
+            if card_rect is None:
+                pad_l = max(0, (canvas_size[0] - image.size[0]) // 2)
+                pad_t = max(0, (canvas_size[1] - image.size[1]) // 2)
+                card_rect = (pad_l, pad_t, image.size[0], image.size[1])
+        else:
+            canvas_size = image.size
+            if card_rect is None:
+                card_rect = (0, 0, image.size[0], image.size[1])
         if self._thread is None or not self._thread.is_alive():
             raise RuntimeError("native popup thread not available")
         item = {
             "image": image,
+            "shadow_image": shadow_image,
+            "canvas_size": canvas_size,
             "duration_ms": duration_ms,
             "position": position,
             "card_rect": card_rect,
             "on_click": on_click,
             "on_status": on_status,
             "hdc": None, "hbmp": None, "old": None, "bits": None,
+            "shadow_hwnd": None,
+            "shadow_hdc": None, "shadow_hbmp": None,
+            "shadow_old": None, "shadow_bits": None,
         }
         with self._q_lock:
             self._q.append(item)
@@ -529,6 +561,8 @@ class NativePopupBackend:
 
     def stop(self):
         """请求线程退出（daemon 线程，进程退出时也会自动结束）。"""
+        self._click_stop.set()
+        self._click_wake.set()
         if self._thread_id:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
 
@@ -621,12 +655,15 @@ class NativePopupBackend:
 
     def _wndproc_inner(self, hwnd, msg, wparam, lparam):
         if msg == WM_NCHITTEST:
-            # shadow / 透明 padding 鼠标穿透：
-            # card_rect 内 → HTCLIENT；之外 → HTTRANSPARENT（事件传给底层窗口）
-            x = ctypes.c_short(lparam & 0xFFFF).value
-            y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+            # 双层模式下 card HWND 仅覆盖卡片本体（圆角外 alpha == 0 由系统直接跨进程穿透），
+            # 阴影在独立 WS_EX_TRANSPARENT 窗口上原生跨进程穿透；
+            # 兼容单层模式（shadow_image 为 None）保留 card_rect 判定。
             item = self._windows.get(hwnd)
             if item:
+                if item.get("shadow_image") is not None:
+                    return HTCLIENT
+                x = ctypes.c_short(lparam & 0xFFFF).value
+                y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
                 pt = POINT(x, y)
                 user32.ScreenToClient(hwnd, ctypes.byref(pt))
                 cx, cy, cw, ch = item.get("card_rect", (0, 0, 1, 1))
@@ -635,9 +672,10 @@ class NativePopupBackend:
             return HTTRANSPARENT
         if msg == WM_NCCREATE:
             cs = ctypes.cast(lparam, ctypes.POINTER(CREATESTRUCTW)).contents
-            item = ctypes.cast(cs.lpCreateParams,
-                               ctypes.POINTER(ctypes.py_object)).contents.value
-            self._windows[hwnd] = item
+            if cs.lpCreateParams:
+                item = ctypes.cast(cs.lpCreateParams,
+                                   ctypes.POINTER(ctypes.py_object)).contents.value
+                self._windows[hwnd] = item
             return 1
         if msg == WM_TIMER:
             timer_id = int(wparam)
@@ -679,6 +717,7 @@ class NativePopupBackend:
                 item["on_click"] = None  # prevent duplicate click callbacks
                 with self._click_q_lock:
                     self._click_q.append(click_fn)
+                self._click_wake.set()
             self._start_fade(hwnd)
             return 0
         if msg == WM_DESTROY:
@@ -691,13 +730,16 @@ class NativePopupBackend:
     def _click_worker(self):
         """单 daemon worker：执行点击回调（_open_im_for 等业务逻辑）。"""
         while True:
+            self._click_wake.clear()
             with self._click_q_lock:
                 try:
                     fn = self._click_q.popleft()
                 except IndexError:
                     fn = None
             if fn is None:
-                time.sleep(0.02)      # 无任务时轻量等待，避免忙等
+                if self._click_stop.is_set():
+                    return
+                self._click_wake.wait()
                 continue
             print("[click] CALLBACK_BEGIN")
             t0 = __import__("time").time()
@@ -730,22 +772,64 @@ class NativePopupBackend:
                 import traceback
                 print(f"[popup_native] show failed:\n{traceback.format_exc()}")
 
+    def _card_origin(self, item, canvas_x, canvas_y):
+        """Return screen origin for the primary card HWND given canvas (x, y)."""
+        if item.get("shadow_image") is not None:
+            cx, cy = item["card_rect"][0], item["card_rect"][1]
+            return int(canvas_x) + cx, int(canvas_y) + cy
+        return int(canvas_x), int(canvas_y)
+
     def _move_window(self, hwnd, x, y):
-        """Move an existing HWND without resizing, reordering, or activation."""
-        ok = user32.SetWindowPos(
-            hwnd, None, int(x), int(y), 0, 0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        )
-        if not ok:
-            print(
-                f"[popup_native] SetWindowPos FAILED "
-                f"err={ctypes.get_last_error()}"
-            )
-            return False
+        """Move an existing popup (card + paired shadow) atomically without activation."""
         item = self._windows.get(hwnd)
+        ix, iy = int(x), int(y)
+        shadow_hwnd = item.get("shadow_hwnd") if item else None
+        if shadow_hwnd:
+            card_x, card_y = self._card_origin(item, ix, iy)
+            hdwp = user32.BeginDeferWindowPos(2)
+            moved = False
+            if hdwp:
+                hdwp = user32.DeferWindowPos(
+                    hdwp, hwnd, None, card_x, card_y, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            if hdwp:
+                hdwp = user32.DeferWindowPos(
+                    hdwp, shadow_hwnd, hwnd, ix, iy, 0, 0,
+                    SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+            if hdwp:
+                moved = bool(user32.EndDeferWindowPos(hdwp))
+            if not moved:
+                ok1 = user32.SetWindowPos(
+                    hwnd, None, card_x, card_y, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+                ok2 = user32.SetWindowPos(
+                    shadow_hwnd, hwnd, ix, iy, 0, 0,
+                    SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+                moved = bool(ok1 and ok2)
+            if not moved:
+                print(
+                    f"[popup_native] MoveWindow(paired) FAILED "
+                    f"err={ctypes.get_last_error()}"
+                )
+                return False
+        else:
+            ok = user32.SetWindowPos(
+                hwnd, None, ix, iy, 0, 0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+            if not ok:
+                print(
+                    f"[popup_native] SetWindowPos FAILED "
+                    f"err={ctypes.get_last_error()}"
+                )
+                return False
         if item:
-            item["current_x"] = int(x)
-            item["current_y"] = int(y)
+            item["current_x"] = ix
+            item["current_y"] = iy
         return True
 
     def _arm_dismiss_timer(self, hwnd, item):
@@ -845,14 +929,14 @@ class NativePopupBackend:
     def _update_window_alpha(self, hwnd, item, alpha):
         alpha = max(0, min(int(alpha), 255))
 
+        canvas_x = item.get("current_x", item["final_x"])
+        canvas_y = item.get("current_y", item["final_y"])
+        card_x, card_y = self._card_origin(item, canvas_x, canvas_y)
         img = item["image"]
-        win_w, win_h = img.size
+        card_w, card_h = img.size
 
-        pt_dst = POINT(
-            item.get("current_x", item["final_x"]),
-            item.get("current_y", item["final_y"]),
-        )
-        size = SIZE(win_w, win_h)
+        pt_dst = POINT(card_x, card_y)
+        size = SIZE(card_w, card_h)
         pt_src = POINT(0, 0)
 
         blend = BLENDFUNCTION()
@@ -878,8 +962,34 @@ class NativePopupBackend:
                 f"[popup_native] UpdateLayeredWindow(fade) FAILED "
                 f"alpha={alpha} err={ctypes.get_last_error()}"
             )
+            return False
 
-        return bool(ok)
+        shadow_hwnd = item.get("shadow_hwnd")
+        shadow_hdc = item.get("shadow_hdc")
+        shadow_img = item.get("shadow_image")
+        if shadow_hwnd and shadow_hdc and shadow_img is not None:
+            s_w, s_h = shadow_img.size
+            s_dst = POINT(canvas_x, canvas_y)
+            s_size = SIZE(s_w, s_h)
+            s_ok = user32.UpdateLayeredWindow(
+                shadow_hwnd,
+                None,
+                ctypes.byref(s_dst),
+                ctypes.byref(s_size),
+                shadow_hdc,
+                ctypes.byref(pt_src),
+                0,
+                ctypes.byref(blend),
+                ULW_ALPHA,
+            )
+            if not s_ok:
+                print(
+                    f"[popup_native] UpdateLayeredWindow(shadow fade) FAILED "
+                    f"alpha={alpha} err={ctypes.get_last_error()}"
+                )
+                return False
+
+        return True
 
     def _pump_waiting(self):
         """Admission control on the native message thread; max 3 HWNDs always."""
@@ -918,7 +1028,8 @@ class NativePopupBackend:
             target_x, target_y = slot_position(base_x, base_y,
                 count - index - 1, position, scale,
                 gap_x=STACK_GAP_X, gap_y=STACK_GAP_Y,
-                work_rect=item["work_rect"], image_size=item["image"].size)
+                work_rect=item["work_rect"],
+                image_size=item.get("canvas_size", item["image"].size))
             # A new popup has its own entry slide; set final target only.
             item["final_x"], item["final_y"] = target_x, target_y
             if not item.get("slide_complete", False):
@@ -1002,9 +1113,80 @@ class NativePopupBackend:
             # Diagnostic callbacks must never break the native popup thread.
             pass
 
+    @staticmethod
+    def _upload_layered_surface(hwnd, img, dst_x, dst_y):
+        """Create 32-bit top-down premultiplied BGRA DIB and commit via UpdateLayeredWindow."""
+        w, h = img.size
+        bgra = to_bgra_premultiplied(img)
+
+        bmi = BITMAPINFO()
+        bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.bmiHeader.biWidth = w
+        bmi.bmiHeader.biHeight = -h              # top-down
+        bmi.bmiHeader.biPlanes = 1
+        bmi.bmiHeader.biBitCount = 32
+        bmi.bmiHeader.biCompression = BI_RGB
+        bmi.bmiHeader.biSizeImage = w * h * 4
+
+        hdc = gdi32.CreateCompatibleDC(None)
+        if not hdc:
+            return None, ctypes.get_last_error(), "CreateCompatibleDC"
+        bits = LPVOID()
+        hbmp = gdi32.CreateDIBSection(
+            hdc, ctypes.byref(bmi), DIB_RGB_COLORS,
+            ctypes.byref(bits), None, 0)
+        if not hbmp:
+            err = ctypes.get_last_error()
+            gdi32.DeleteDC(hdc)
+            return None, err, "CreateDIBSection"
+        old = gdi32.SelectObject(hdc, hbmp)
+        old_val = old.value if hasattr(old, "value") else int(old)
+        if not old or old_val in (0, 0xFFFFFFFFFFFFFFFF):   # NULL / HGDI_ERROR
+            err = ctypes.get_last_error()
+            gdi32.DeleteObject(hbmp)
+            gdi32.DeleteDC(hdc)
+            return None, err, "SelectObject"
+        ctypes.memmove(bits, bgra, len(bgra))
+
+        pt_dst = POINT(int(dst_x), int(dst_y))
+        size = SIZE(w, h)
+        pt_src = POINT(0, 0)
+        blend = BLENDFUNCTION()
+        blend.BlendOp = AC_SRC_OVER
+        blend.BlendFlags = 0
+        blend.SourceConstantAlpha = 255
+        blend.AlphaFormat = AC_SRC_ALPHA
+
+        ok = user32.UpdateLayeredWindow(
+            hwnd, None,
+            ctypes.byref(pt_dst), ctypes.byref(size),
+            hdc, ctypes.byref(pt_src),
+            0, ctypes.byref(blend), ULW_ALPHA,
+        )
+        if not ok:
+            err = ctypes.get_last_error()
+            gdi32.SelectObject(hdc, old)
+            gdi32.DeleteObject(hbmp)
+            gdi32.DeleteDC(hdc)
+            return None, err, "UpdateLayeredWindow"
+        return (hdc, hbmp, old, bits), 0, None
+
+    @staticmethod
+    def _free_surface(hdc, hbmp, old):
+        try:
+            if old and hbmp:
+                gdi32.SelectObject(hdc, old)
+            if hbmp:
+                gdi32.DeleteObject(hbmp)
+            if hdc:
+                gdi32.DeleteDC(hdc)
+        except Exception:
+            pass
+
     def _create_window(self, item):
         img = item["image"]
-        win_w, win_h = img.size
+        shadow_img = item.get("shadow_image")
+        win_w, win_h = item.get("canvas_size", img.size)
         if self._placement is None:
             self._placement = _monitor_geometry()
         work_rect, scale = self._placement
@@ -1033,9 +1215,41 @@ class NativePopupBackend:
         item["fade_started_at"] = None
         item["fade_complete"] = False
 
+        hinst = kernel32.GetModuleHandleW(None)
         ex_style = (WS_EX_LAYERED | WS_EX_TOPMOST
                     | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
-        # Python 3.12: py_object 需经 byref 转指针；item_ref 存活至
+
+        # 1) Create click-through shadow HWND first (sits directly behind card HWND)
+        if shadow_img is not None:
+            s_w, s_h = shadow_img.size
+            shadow_hwnd = user32.CreateWindowExW(
+                ex_style | WS_EX_TRANSPARENT,
+                ctypes.cast(ctypes.c_wchar_p(CLASS_NAME), LPVOID),
+                ctypes.cast(ctypes.c_wchar_p("KnockPopupShadow"), LPVOID),
+                WS_POPUP,
+                start_x, start_y, s_w, s_h,
+                None, None, hinst, None,
+            )
+            if not shadow_hwnd:
+                error_code = ctypes.get_last_error()
+                print(f"[popup_native] CreateWindowExW(shadow) FAILED err={error_code}")
+                self._notify_status(item, "popup_native_window_failed", error_code)
+                return
+            surface, error_code, stage = self._upload_layered_surface(
+                shadow_hwnd, shadow_img, start_x, start_y)
+            if surface is None:
+                print(f"[popup_native] {stage}(shadow) FAILED err={error_code}")
+                self._notify_status(item, "popup_native_window_failed", error_code)
+                user32.DestroyWindow(shadow_hwnd)
+                return
+            item["shadow_hwnd"] = shadow_hwnd
+            (item["shadow_hdc"], item["shadow_hbmp"],
+             item["shadow_old"], item["shadow_bits"]) = surface
+
+        # 2) Create clickable card HWND directly on top of its shadow HWND
+        card_x, card_y = self._card_origin(item, start_x, start_y)
+        card_w, card_h = img.size
+        # Python 3.12+: py_object 需经 byref 转指针；item_ref 存活至
         # CreateWindowExW 返回（WM_NCCREATE 在调用栈内同步触发）。
         item_ref = ctypes.py_object(item)
         hwnd = user32.CreateWindowExW(
@@ -1043,86 +1257,43 @@ class NativePopupBackend:
             ctypes.cast(ctypes.c_wchar_p(CLASS_NAME), LPVOID),
             ctypes.cast(ctypes.c_wchar_p("KnockPopup"), LPVOID),
             WS_POPUP,
-            start_x, start_y, win_w, win_h,
-            None, None, kernel32.GetModuleHandleW(None),
+            card_x, card_y, card_w, card_h,
+            None, None, hinst,
             ctypes.cast(ctypes.byref(item_ref), ctypes.c_void_p),
         )
         if not hwnd:
             error_code = ctypes.get_last_error()
             print(f"[popup_native] CreateWindowExW FAILED err={error_code}")
             self._notify_status(item, "popup_native_window_failed", error_code)
+            if item.get("shadow_hwnd"):
+                user32.DestroyWindow(item["shadow_hwnd"])
+                self._free_surface(item["shadow_hdc"], item["shadow_hbmp"], item["shadow_old"])
+                item["shadow_hwnd"] = item["shadow_hdc"] = item["shadow_hbmp"] = item["shadow_old"] = item["shadow_bits"] = None
             return
 
-        bgra = to_bgra_premultiplied(img)
 
-        bmi = BITMAPINFO()
-        bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-        bmi.bmiHeader.biWidth = win_w
-        bmi.bmiHeader.biHeight = -win_h          # top-down
-        bmi.bmiHeader.biPlanes = 1
-        bmi.bmiHeader.biBitCount = 32
-        bmi.bmiHeader.biCompression = BI_RGB
-        bmi.bmiHeader.biSizeImage = win_w * win_h * 4
 
-        hdc = gdi32.CreateCompatibleDC(None)
-        if not hdc:
-            error_code = ctypes.get_last_error()
-            print(f"[popup_native] CreateCompatibleDC FAILED err={error_code}")
-            self._notify_status(item, "popup_native_window_failed", error_code)
-            user32.DestroyWindow(hwnd)
-            return
-        bits = LPVOID()
-        hbmp = gdi32.CreateDIBSection(
-            hdc, ctypes.byref(bmi), DIB_RGB_COLORS,
-            ctypes.byref(bits), None, 0)
-        if not hbmp:
-            error_code = ctypes.get_last_error()
-            print(f"[popup_native] CreateDIBSection FAILED err={error_code}")
-            self._notify_status(item, "popup_native_window_failed", error_code)
-            gdi32.DeleteDC(hdc)
-            user32.DestroyWindow(hwnd)
-            return
-        old = gdi32.SelectObject(hdc, hbmp)
-        # 兼容 restype 返回 c_void_p 或 int 两种形式
-        old_val = old.value if hasattr(old, "value") else int(old)
-        if not old or old_val in (0, 0xFFFFFFFFFFFFFFFF):   # NULL / HGDI_ERROR
-            error_code = ctypes.get_last_error()
-            print(f"[popup_native] SelectObject FAILED err={error_code}")
-            self._notify_status(item, "popup_native_window_failed", error_code)
-            gdi32.DeleteObject(hbmp)
-            gdi32.DeleteDC(hdc)
-            user32.DestroyWindow(hwnd)
-            return
-        ctypes.memmove(bits, bgra, len(bgra))
 
-        item["hdc"] = hdc
-        item["hbmp"] = hbmp
-        item["old"] = old
-        item["bits"] = bits
 
-        pt_dst = POINT(start_x, start_y)
-        size = SIZE(win_w, win_h)
-        pt_src = POINT(0, 0)
-        blend = BLENDFUNCTION()
-        blend.BlendOp = AC_SRC_OVER
-        blend.BlendFlags = 0
-        blend.SourceConstantAlpha = 255
-        blend.AlphaFormat = AC_SRC_ALPHA
-
-        ok = user32.UpdateLayeredWindow(
-            hwnd, None,
-            ctypes.byref(pt_dst), ctypes.byref(size),
-            hdc, ctypes.byref(pt_src),
-            0, ctypes.byref(blend), ULW_ALPHA,
-        )
-        if not ok:
-            error_code = ctypes.get_last_error()
-            print(f"[popup_native] UpdateLayeredWindow FAILED err={error_code}")
+        surface, error_code, stage = self._upload_layered_surface(
+            hwnd, img, card_x, card_y)
+        if surface is None:
+            print(f"[popup_native] {stage} FAILED err={error_code}")
             self._notify_status(item, "popup_native_window_failed", error_code)
             user32.DestroyWindow(hwnd)
             return
 
+        item["hdc"], item["hbmp"], item["old"], item["bits"] = surface
+
+        if item.get("shadow_hwnd"):
+            user32.ShowWindow(item["shadow_hwnd"], SW_SHOW_NOACTIVATE)
         user32.ShowWindow(hwnd, SW_SHOW_NOACTIVATE)
+        if item.get("shadow_hwnd"):
+            # Pin shadow strictly beneath its card HWND in Z-order.
+            user32.SetWindowPos(
+                item["shadow_hwnd"], hwnd, start_x, start_y, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE,
+            )
         self._notify_status(item, "popup_native_window_shown")
 
         # The visible count never exceeds MAX_VISIBLE_POPUPS, even during fade.
@@ -1154,6 +1325,10 @@ class NativePopupBackend:
             return
 
     def _cleanup_window(self, hwnd):
+        item = self._windows.pop(hwnd, None)
+        if not item:
+            return
+
         user32.KillTimer(
             hwnd,
             SLIDE_TIMER_ID,
@@ -1169,9 +1344,17 @@ class NativePopupBackend:
 
         self._stack[:] = [h for h in self._stack if h != hwnd]
 
-        item = self._windows.pop(hwnd, None)
-        if not item:
-            return
+        shadow_hwnd = item.get("shadow_hwnd")
+        if shadow_hwnd:
+            item["shadow_hwnd"] = None
+            try:
+                user32.DestroyWindow(shadow_hwnd)
+            except Exception:
+                pass
+        self._free_surface(item.get("shadow_hdc"), item.get("shadow_hbmp"),
+                           item.get("shadow_old"))
+        item["shadow_hdc"] = item["shadow_hbmp"] = item["shadow_old"] = item["shadow_bits"] = None
+
         # WM_DESTROY is synchronous with DestroyWindow, keep model consistent.
         if not self._stack:
             self._placement = None
@@ -1179,13 +1362,5 @@ class NativePopupBackend:
             self._pump_waiting()
         else:
             self._reflow_stack()
-        try:
-            if item["old"] and item["hbmp"]:
-                gdi32.SelectObject(item["hdc"], item["old"])
-            if item["hbmp"]:
-                gdi32.DeleteObject(item["hbmp"])
-            if item["hdc"]:
-                gdi32.DeleteDC(item["hdc"])
-        except Exception:
-            pass
+        self._free_surface(item.get("hdc"), item.get("hbmp"), item.get("old"))
         item["hdc"] = item["hbmp"] = item["old"] = item["bits"] = None
