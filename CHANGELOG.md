@@ -4,6 +4,21 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.5] - 2026-12-23
+
+### 修复
+- **点击通知弹窗重新支持拉起微信窗口**：修复此前正式安装包缺少 Windows UI Automation 类型库及后台点击线程 COM 模式不匹配的问题，无论微信是最小化在任务栏、缩在托盘区，还是收在 Windows 11 隐藏图标（`^`）中，点击弹窗都能顺滑唤起且不出现白窗。
+- **优化通用窗口激活体验**：点击企业微信、钉钉等其他软件的通知弹窗时，恢复最小化窗口保留原有最大化状态，并过滤 1×1 隐藏宿主窗口避免误激活。
+
+<details>
+<summary>English</summary>
+
+### Fixed
+- **Restored click-to-open for WeChat notifications**: bundled the required Windows UI Automation client wrapper in cloud-built releases, switched tray UIA invocation to an MTA worker context with direct `ElementFromHandle` lookup, and added taskbar-button and Windows 11 overflow tray (`^`) fallbacks so clicking a WeChat popup reliably restores minimized or tray-hidden windows without triggering a blank Qt window.
+- **Improved window activation across apps**: preserved maximized state when restoring minimized windows via `SW_RESTORE`, skipped `1x1` invisible host windows in fallback selection, and added privacy-safe click activation diagnostics.
+
+</details>
+
 ## [1.6.4] - 2026-12-23
 
 ### 修复
