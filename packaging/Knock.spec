@@ -17,6 +17,19 @@ locales_dir = os.path.join(_root, 'locales')
 if os.path.isdir(locales_dir):
     datas.append((locales_dir, 'locales'))
 
+# Pre-generate comtypes UIAutomationClient wrapper so clean CI runners bundle it
+# (required by win_tray_uia for WeChat click-to-restore without white window).
+_uia_hiddenimports = ['win_tray_uia']
+try:
+    import comtypes.client as _comtypes_client
+    _uia_mod = _comtypes_client.GetModule('UIAutomationCore.dll')
+    _uia_hiddenimports.append('comtypes.gen.UIAutomationClient')
+    _uia_wrapper = getattr(_uia_mod, '__wrapper_module__', None)
+    if _uia_wrapper is not None and getattr(_uia_wrapper, '__name__', None):
+        _uia_hiddenimports.append(_uia_wrapper.__name__)
+except Exception as _uia_err:
+    raise RuntimeError(f"Failed to generate UIAutomationClient typelib for bundling: {_uia_err}") from _uia_err
+
 a = Analysis(
     [os.path.join(_src, 'main.py')],
     pathex=[_src],
@@ -29,6 +42,7 @@ a = Analysis(
         'pycaw', 'pycaw.pycaw',
         'tkinterdnd2',
         'popup_stack_layout',
+        *_uia_hiddenimports,
     ],
     hookspath=[os.path.join(_root, 'packaging', 'hooks')],
     hooksconfig={},

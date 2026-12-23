@@ -100,7 +100,9 @@ def show_popup(app_name, message="", position="右下", duration=5, sound=True,
                 card_img, dur_ms, position,
                 card_rect=(pad_l, pad_t,
                            card_img.size[0], card_img.size[1]),
-                on_click=(lambda: _open_im_for(app_name, proc_name)),
+                on_click=(lambda: _open_im_for(
+                    app_name, proc_name,
+                    diagnostic_callback=diagnostic_callback)),
                 on_status=diagnostic_callback,
                 shadow_image=shadow_img)
             if not ok:
@@ -214,13 +216,22 @@ _NATIVE_BODY_Y = 52             # 卡片内
 _NATIVE_RIGHT_PAD = 18          # 时间右内边距
 
 
-def _open_im_for(app_name, proc_name):
+def _emit_click_diag(diagnostic_callback, event, code=None):
+    if diagnostic_callback is None:
+        return
+    try:
+        diagnostic_callback(event, code)
+    except Exception:
+        pass
+
+
+def _open_im_for(app_name, proc_name, diagnostic_callback=None):
     """点击弹窗 → 打开对应 IM 窗口（Tk 与 Native backend 共享的实现）。
 
     由 Click Worker 线程调用（Native）或 Tk 线程调用（旧 backend），
     不在 WNDPROC 内直接执行。激活失败会打印诊断（开发期，仅 HWND 数值）。
 
-    v1.4.7 W2.1: 微信专用恢复策略（隐藏/最小化时走 UIA tray invoke，
+    v1.4.7 W2.1+: 微信专用恢复策略（隐藏/最小化时走 UIA tray/taskbar invoke，
     避免 ShowWindow 制造白窗；UIA 失败时禁止强制恢复）。
     """
     import time as _t
@@ -228,7 +239,7 @@ def _open_im_for(app_name, proc_name):
     print(f"[click] OPEN_IM_BEGIN proc={proc_name}")
     if not proc_name:
         return
-    import ctypes, win32gui, win32con, psutil, win32process
+    import ctypes, ctypes.wintypes as _wt, win32gui, win32con, psutil, win32process
     from core_settings import get_equivalent_process_names
     user32 = ctypes.windll.user32
     eq_names = get_equivalent_process_names(proc_name)
@@ -243,6 +254,17 @@ def _open_im_for(app_name, proc_name):
         except Exception:
             pass
 
+    def _rect_dims(hwnd):
+        try:
+            r = win32gui.GetWindowRect(hwnd)
+            return max(0, r[2] - r[0]), max(0, r[3] - r[1])
+        except Exception:
+            return 0, 0
+
+    def _rect_area(hwnd):
+        w, h = _rect_dims(hwnd)
+        return w * h
+
     t1 = _t.time()
     wins = []
     win32gui.EnumWindows(_enum, wins)
@@ -253,31 +275,28 @@ def _open_im_for(app_name, proc_name):
         visible_name = [(h, t) for h, t in wins
             if win32gui.IsWindowVisible(h) and app_name in t]
         if visible_name:
-            best = max(visible_name, key=lambda x:
-                (win32gui.GetWindowRect(x[0])[2]-win32gui.GetWindowRect(x[0])[0]) *
-                (win32gui.GetWindowRect(x[0])[3]-win32gui.GetWindowRect(x[0])[1]))[0]
+            best = max(visible_name, key=lambda x: _rect_area(x[0]))[0]
         else:
             # 2) 次选：标题含软件名（可能最小化到托盘）
             named = [(h, t) for h, t in wins if app_name in t and
                 not any(w in t for w in ["Tray", "TrayIcon", "MessageWindow",
                                           "NotifyIcon", "GDI+", "Default IME"])]
             if named:
-                best = max(named, key=lambda x:
-                    (win32gui.GetWindowRect(x[0])[2]-win32gui.GetWindowRect(x[0])[0]) *
-                    (win32gui.GetWindowRect(x[0])[3]-win32gui.GetWindowRect(x[0])[1]))[0]
+                best = max(named, key=lambda x: _rect_area(x[0]))[0]
             else:
-                # 3) 兜底：面积最大的可见窗口
+                # 3) 兜底：面积最大的可见窗口（跳过 1x1 隐藏宿主窗口）
                 visible = [(h, t) for h, t in wins if win32gui.IsWindowVisible(h)]
-                if visible:
-                    best = max(visible, key=lambda x:
-                        (win32gui.GetWindowRect(x[0])[2]-win32gui.GetWindowRect(x[0])[0]) *
-                        (win32gui.GetWindowRect(x[0])[3]-win32gui.GetWindowRect(x[0])[1]))[0]
+                substantive = [x for x in visible
+                               if _rect_dims(x[0])[0] > 16 and _rect_dims(x[0])[1] > 16]
+                pool = substantive or visible
+                if pool:
+                    best = max(pool, key=lambda x: _rect_area(x[0]))[0]
                 else:
                     best = wins[0][0]
 
-        # ---- 微信专用恢复策略（W2.1） ----
+        # ---- 微信专用恢复策略（W2.1+） ----
         # 微信隐藏到托盘 / 最小化时，ShowWindow 系列会绕过微信自身的
-        # Qt restore 流程导致白窗（W0/W1 实机验证）。改为 UIA tray invoke，
+        # Qt restore 流程导致白窗（W0/W1 实机验证）。改为 UIA tray/taskbar invoke，
         # 由微信自己恢复；UIA 失败时禁止强制恢复（"没反应"比白窗安全）。
         is_wechat = proc_name.lower() == "weixin.exe"
         if is_wechat:
@@ -287,19 +306,23 @@ def _open_im_for(app_name, proc_name):
                 # Case A: 正常可见（可能被遮挡）→ 现有 foreground 路径
                 print("[click] WECHAT_RESTORE: state=visible → foreground path")
             else:
-                # Case B/C: 托盘隐藏 / 最小化 → UIA tray invoke
+                # Case B/C: 托盘隐藏 / 最小化 → UIA tray/taskbar invoke
                 print("[click] WECHAT_RESTORE: "
                       f"state={'hidden' if not vis_now else 'minimized'} "
                       f"→ tray UIA")
                 try:
                     import win_tray_uia
-                    uia_ok = win_tray_uia.invoke_tray_icon(("微信", "WeChat"))
+                    uia_ok = win_tray_uia.invoke_tray_icon(
+                        ("微信", "WeChat"),
+                        allow_taskbar_button=bool(vis_now and icon_now),
+                    )
                 except Exception as e:
                     uia_ok = False
                     print(f"[click] WECHAT_RESTORE: UIA exception {e}")
                 if not uia_ok:
                     print("[click] WECHAT_RESTORE: UIA failed — "
                           "skip force restore (no white window)")
+                    _emit_click_diag(diagnostic_callback, "popup_click_activate_failed", "wechat_uia_failed")
                     return
                 print("[click] WECHAT_RESTORE: tray UIA invoked — verifying")
                 # 只读验证：微信是否自己恢复可见（最多 ~1s，不强制 foreground）
@@ -308,13 +331,13 @@ def _open_im_for(app_name, proc_name):
                     _t.sleep(step)
                     waited += step
                     if not win32gui.IsWindow(best):
-                        # 原 HWND 失效：重新走一次 selector（防御，不启动 EXE）
                         print("[click] WECHAT_RESTORE: hwnd gone, re-select")
                         break
-                    if win32gui.IsWindowVisible(best):
+                    if win32gui.IsWindowVisible(best) and not win32gui.IsIconic(best):
                         print(f"[click] WECHAT_RESTORE: visible after "
                               f"{int(waited * 1000)}ms")
                         break
+                _emit_click_diag(diagnostic_callback, "popup_click_activate_ok", "wechat_uia")
                 print("[click] WECHAT_RESTORE: done")
                 return
 
@@ -325,10 +348,13 @@ def _open_im_for(app_name, proc_name):
             user32.keybd_event(0x12, 0, 0, 0)    # VK_MENU down（释放前台锁）
             user32.keybd_event(0x12, 0, 2, 0)    # VK_MENU up
             user32.AllowSetForegroundWindow(-1)
-            win32gui.ShowWindow(best, win32con.SW_SHOWNORMAL)
-            r1 = user32.SetForegroundWindow(best)
-            user32.BringWindowToTop(best)
-            user32.SwitchToThisWindow(best, True)
+            if win32gui.IsIconic(best):
+                win32gui.ShowWindow(best, win32con.SW_RESTORE)
+            elif not win32gui.IsWindowVisible(best):
+                win32gui.ShowWindow(best, win32con.SW_SHOWNORMAL)
+            r1 = user32.SetForegroundWindow(_wt.HWND(best))
+            user32.BringWindowToTop(_wt.HWND(best))
+            user32.SwitchToThisWindow(_wt.HWND(best), True)
         except Exception:
             r1 = 0
         t4 = _t.time()
@@ -336,8 +362,15 @@ def _open_im_for(app_name, proc_name):
             fg = user32.GetForegroundWindow()
         except Exception:
             fg = 0
+        _emit_click_diag(
+            diagnostic_callback,
+            "popup_click_activate_ok" if r1 else "popup_click_activate_failed",
+            "foreground" if r1 else "set_foreground_zero",
+        )
         print(f"[click] ACTIVATE result={r1} target=0x{best:x} "
               f"fg=0x{fg:x} {int((t4 - t3) * 1000)}ms")
+    else:
+        _emit_click_diag(diagnostic_callback, "popup_click_activate_failed", "no_window")
     print(f"[click] OPEN_IM_END {int((_t.time() - t0) * 1000)}ms")
 
 

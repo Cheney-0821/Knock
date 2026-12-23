@@ -106,6 +106,12 @@ def audit_dist_dir(dist_dir: Path) -> dict[str, int]:
     pystray_in_pyz = [k for k in pyz.toc if k == "pystray" or k.startswith("pystray.")]
     if pystray_in_pyz:
         raise RuntimeError(f"pystray must not be inside PYZ.pyz: {pystray_in_pyz}")
+    for required_mod in ("win_tray_uia", "comtypes.gen.UIAutomationClient"):
+        if required_mod not in pyz.toc:
+            raise RuntimeError(f"Required module missing from PYZ.pyz: {required_mod}")
+    uia_wrappers = [k for k in pyz.toc if k.startswith("comtypes.gen._944DE083_")]
+    if not uia_wrappers:
+        raise RuntimeError("Missing UIAutomationCore wrapper module in PYZ.pyz (comtypes.gen._944DE083_*)")
 
     return {"files": len(files), "pystray_external_py": len(pystray_py)}
 
