@@ -61,7 +61,7 @@
                                       VerticalAlignment="Center"
                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock x:Name="VersionHeaderText" Text="版本 1.6.3" />
+                                <TextBlock x:Name="VersionHeaderText" Text="版本 1.6.4" />
                                 <TextBlock x:Name="UpdateStatusText"
                                            FontSize="12"
                                            Style="{StaticResource MutedTextStyle}"

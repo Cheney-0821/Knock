@@ -4,6 +4,12 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.4] - 2026-12-23
+
+### Fixed
+- **Crisp Per-Monitor V2 HiDPI rendering (fixes #1)**: added `PerMonitorV2` DPI awareness to both the unpackaged WinUI 3 settings window (`app.manifest`) and the background service (`SetProcessDpiAwarenessContext`), eliminating Windows bitmap upscaling blur on 125% / 150% / 200% displays.
+- **Native DPI-scaled desktop popups**: rendered floating notification cards, icons, typography, rounded corners, and soft shadows natively at the primary display's DPI scale while clamping the settings window cleanly inside the work area on compact high-DPI screens.
+
 ## [1.6.3] - 2026-12-22
 
 ### Fixed
