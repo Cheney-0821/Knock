@@ -304,12 +304,12 @@ def _open_im_for(app_name, proc_name, diagnostic_callback=None):
             icon_now = win32gui.IsIconic(best)
             if vis_now and not icon_now:
                 # Case A: 正常可见（可能被遮挡）→ 现有 foreground 路径
-                print("[click] WECHAT_RESTORE: state=visible → foreground path")
+                print("[click] WECHAT_RESTORE: state=visible -> foreground path")
             else:
                 # Case B/C: 托盘隐藏 / 最小化 → UIA tray/taskbar invoke
                 print("[click] WECHAT_RESTORE: "
                       f"state={'hidden' if not vis_now else 'minimized'} "
-                      f"→ tray UIA")
+                      "-> tray UIA")
                 try:
                     import win_tray_uia
                     uia_ok = win_tray_uia.invoke_tray_icon(
@@ -320,11 +320,11 @@ def _open_im_for(app_name, proc_name, diagnostic_callback=None):
                     uia_ok = False
                     print(f"[click] WECHAT_RESTORE: UIA exception {e}")
                 if not uia_ok:
-                    print("[click] WECHAT_RESTORE: UIA failed — "
+                    print("[click] WECHAT_RESTORE: UIA failed - "
                           "skip force restore (no white window)")
                     _emit_click_diag(diagnostic_callback, "popup_click_activate_failed", "wechat_uia_failed")
                     return
-                print("[click] WECHAT_RESTORE: tray UIA invoked — verifying")
+                print("[click] WECHAT_RESTORE: tray UIA invoked - verifying")
                 # 只读验证：微信是否自己恢复可见（最多 ~1s，不强制 foreground）
                 waited = 0.0
                 for step in (0.1, 0.2, 0.4, 0.3):
