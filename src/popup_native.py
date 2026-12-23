@@ -406,6 +406,15 @@ def _monitor_geometry():
             max(1, user32.GetSystemMetrics(1))), 1.0
 
 
+def get_primary_dpi_scale():
+    """Return the primary monitor's effective DPI scale (>= 1.0)."""
+    try:
+        _, scale = _monitor_geometry()
+        return max(1.0, float(scale or 1.0))
+    except Exception:
+        return 1.0
+
+
 def _position_xy(position, win_w, win_h, card, work_rect, scale):
     """Anchor the visible card, not its transparent shadow canvas."""
     from popup_stack_layout import anchor_position

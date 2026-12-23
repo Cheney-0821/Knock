@@ -31,7 +31,10 @@ public sealed partial class MainWindow : Window
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
         if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
         double scale = Math.Max(1.0, GetDpiForWindow(hwnd) / 96.0);
-        AppWindow.Resize(new SizeInt32((int)(920 * scale), (int)(650 * scale)));
+        var work = DisplayArea.Primary.WorkArea;
+        int targetW = Math.Min((int)Math.Round(920 * scale), Math.Max(640, work.Width - 40));
+        int targetH = Math.Min((int)Math.Round(650 * scale), Math.Max(480, work.Height - 40));
+        AppWindow.Resize(new SizeInt32(targetW, targetH));
         CenterNewWindowOnPrimaryDisplay();
         MainNav.SelectedItem = OverviewNav;
         ApplyLocalization();

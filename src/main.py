@@ -101,7 +101,33 @@ def _notify_already_running():
         pass
 
 
+def _enable_dpi_awareness():
+    """Opt into Per-Monitor V2 DPI awareness before creating any Win32 window or tray menu."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        user32.SetProcessDpiAwarenessContext.restype = ctypes.c_int
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (DPI_AWARENESS_CONTEXT)-4
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return True
+    except Exception:
+        pass
+    try:
+        import ctypes
+        shcore = ctypes.WinDLL("shcore", use_last_error=True)
+        # PROCESS_PER_MONITOR_DPI_AWARE = 2
+        if shcore.SetProcessDpiAwareness(2) == 0:
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def run_application():
+    _enable_dpi_awareness()
     args = _args()
     if "--legacy-tk" in args and "--winui-preview" in args:
         print("Cannot combine --legacy-tk and --winui-preview", file=sys.stderr)

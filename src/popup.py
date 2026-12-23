@@ -89,14 +89,17 @@ def show_popup(app_name, message="", position="右下", duration=5, sound=True,
     记录并回退旧 Tk 队列。"""
     if USE_NATIVE_POPUP:
         try:
+            scale = popup_native.get_primary_dpi_scale()
             card_img, shadow_img = _render_native_card_layers(
                 app_name, message, style, rounded,
-                icon_char, icon_path, icon_color)
+                icon_char, icon_path, icon_color, scale=scale)
+            pad_l = max(1, round(_NATIVE_PAD[0] * scale))
+            pad_t = max(1, round(_NATIVE_PAD[2] * scale))
             dur_ms = int(duration * 1000) if duration and duration > 0 else 0
             ok = _get_native_backend().show(
                 card_img, dur_ms, position,
-                card_rect=(_NATIVE_PAD[0], _NATIVE_PAD[2],
-                           _NATIVE_CARD_W, _NATIVE_CARD_H),
+                card_rect=(pad_l, pad_t,
+                           card_img.size[0], card_img.size[1]),
                 on_click=(lambda: _open_im_for(app_name, proc_name)),
                 on_status=diagnostic_callback,
                 shadow_image=shadow_img)
@@ -339,30 +342,48 @@ def _open_im_for(app_name, proc_name):
 
 
 def _render_native_card_layers(app_name, message, style, rounded, icon_char,
-                               icon_path, icon_color=None):
+                               icon_path, icon_color=None, scale=1.0):
     """Render separated (card_img, shadow_img) layers for Win32 click-through.
 
-    - card_img (440x96 RGBA): clickable card only; outside rounded corners has
-      strictly alpha=0 (BOX-downsampled outer alpha avoids LANCZOS ringing),
-      so Windows natively passes cross-process clicks through corner cutouts.
-    - shadow_img (520x176 RGBA): soft Gaussian shadow only, rendered on a
-      WS_EX_TRANSPARENT HWND directly beneath the card HWND so the entire
-      36-44px shadow halo is 100% OS-level cross-process click-through.
-      The solid card interior (inset 1px) is knocked out of the shadow so
-      fade-out never reveals a dark box behind the translucent card.
+    - card_img (round(440*scale) x round(96*scale) RGBA): clickable card only;
+      outside rounded corners has strictly alpha=0 (BOX-downsampled outer alpha
+      avoids LANCZOS ringing), so Windows natively passes cross-process clicks
+      through corner cutouts.
+    - shadow_img (full padded canvas RGBA): soft Gaussian shadow only, rendered
+      on a WS_EX_TRANSPARENT HWND directly beneath the card HWND so the entire
+      shadow halo is 100% OS-level cross-process click-through. The solid card
+      interior (inset 1 final px) is knocked out of the shadow so fade-out never
+      reveals a dark box behind the translucent card.
+    - scale: effective display DPI scale (>= 1.0). At scale=1.0 output matches
+      440x96 / 520x176 bit-for-bit; at 1.5x/2.0x text, icons, corners and shadow
+      render natively in crisp physical pixels without DWM bitmap upscaling.
     """
     from PIL import ImageFilter
 
-    pad_l, pad_r, pad_t, pad_b = _NATIVE_PAD
-    win_w = _NATIVE_CARD_W + pad_l + pad_r     # 520
-    win_h = _NATIVE_CARD_H + pad_t + pad_b     # 176
-    S = _NATIVE_S
+    dpi_scale = max(1.0, float(scale or 1.0))
+    card_w = max(1, round(_NATIVE_CARD_W * dpi_scale))
+    card_h = max(1, round(_NATIVE_CARD_H * dpi_scale))
+    pad_l = max(1, round(_NATIVE_PAD[0] * dpi_scale))
+    pad_r = max(1, round(_NATIVE_PAD[1] * dpi_scale))
+    pad_t = max(1, round(_NATIVE_PAD[2] * dpi_scale))
+    pad_b = max(1, round(_NATIVE_PAD[3] * dpi_scale))
+    win_w = card_w + pad_l + pad_r
+    win_h = card_h + pad_t + pad_b
+
+    # Keep ~4x DIP effective supersampling while bounding 4K render cost.
+    if dpi_scale <= 1.25:
+        S = _NATIVE_S        # 4x
+    elif dpi_scale <= 1.75:
+        S = 3                # 3x * 1.5 = 4.5x DIP
+    else:
+        S = 2                # 2x * 2.0 = 4.0x DIP
+
     W, H = win_w * S, win_h * S
-    cw, ch = _NATIVE_CARD_W * S, _NATIVE_CARD_H * S
+    cw, ch = card_w * S, card_h * S
     cx, cy = pad_l * S, pad_t * S
-    cr = _NATIVE_CR * S
-    blur = _NATIVE_BLUR * S
-    offset = _NATIVE_OFFSET_Y * S
+    cr = round(_NATIVE_CR * dpi_scale * S)
+    blur = _NATIVE_BLUR * dpi_scale * S
+    offset = round(_NATIVE_OFFSET_Y * dpi_scale * S)
 
     icon_hex = (icon_color if isinstance(icon_color, str) and
                 re.fullmatch(r"#[0-9a-fA-F]{6}", icon_color)
@@ -393,7 +414,7 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
     shadow.putalpha(shadow_alpha)
     shadow_img = shadow.resize((win_w, win_h), Image.Resampling.LANCZOS)
 
-    # ---- 卡片层（仅 440x96 实体卡片，无外围阴影边距） ----
+    # ---- 卡片层（仅实体卡片，无外围阴影边距） ----
     card_4x = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     ImageDraw.Draw(card_4x).rounded_rectangle(
         [0, 0, cw - 1, ch - 1],
@@ -408,14 +429,15 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
 
     draw = ImageDraw.Draw(card_4x)
 
-    # ---- Phase 1B 布局（卡片内坐标）：icon 48px @(18,24)，text @80 ----
-    ico_size = _NATIVE_ICON_SIZE * S
-    icx = _NATIVE_ICON_X * S + ico_size // 2    # 图标中心
-    icy = _NATIVE_ICON_Y * S + ico_size // 2
-    tx = _NATIVE_TEXT_X * S
-    title_y = _NATIVE_TITLE_Y * S
-    body_y = _NATIVE_BODY_Y * S
-    time_x_right = (_NATIVE_CARD_W - _NATIVE_RIGHT_PAD) * S
+    # ---- Phase 1B 布局（按 DPI 缩放的卡片内坐标） ----
+    px_scale = dpi_scale * S
+    ico_size = max(1, round(_NATIVE_ICON_SIZE * px_scale))
+    icx = round(_NATIVE_ICON_X * px_scale) + ico_size // 2    # 图标中心
+    icy = round(_NATIVE_ICON_Y * px_scale) + ico_size // 2
+    tx = round(_NATIVE_TEXT_X * px_scale)
+    title_y = round(_NATIVE_TITLE_Y * px_scale)
+    body_y = round(_NATIVE_BODY_Y * px_scale)
+    time_x_right = cw - round(_NATIVE_RIGHT_PAD * px_scale)
 
     if icon_path and os.path.exists(icon_path):
         try:
@@ -427,19 +449,20 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
             icon_path = None
 
     if not icon_path:
-        # fallback：彩色圆形 + 首字（48px 框，2px 内边距）
+        # fallback：彩色圆形 + 首字（48 DIP 框，2 DIP 内边距）
         ib = Image.new("RGBA", (ico_size, ico_size), (0, 0, 0, 0))
         ib_draw = ImageDraw.Draw(ib)
-        pad2 = 2 * S
+        pad2 = max(1, round(2 * px_scale))
         ib_draw.ellipse([pad2, pad2, ico_size - pad2, ico_size - pad2], fill=icon_col)
         ch_ = icon_char if icon_char else (app_name[0] if app_name else "?")
-        fs2 = (16 if len(ch_) > 1 else 22) * S
+        fs2 = max(1, round((16 if len(ch_) > 1 else 22) * px_scale))
         _draw_avatar_glyph(ib_draw, ico_size // 2, ico_size // 2, ch_, fs2, app_name)
         card_4x.paste(ib, (icx - ico_size // 2, icy - ico_size // 2), ib)
 
     # ---- 文字（正式字体）：标题/正文左对齐 @tx，时间右对齐弱化 ----
-    fn = _font(17 * S, bold=True)
-    fm = _font(13 * S); ft = _font(11 * S)
+    fn = _font(max(1, round(17 * px_scale)), bold=True)
+    fm = _font(max(1, round(13 * px_scale)))
+    ft = _font(max(1, round(11 * px_scale)))
     draw.text((tx, title_y), app_name, fill=tf, font=fn)
     draw.text((tx, body_y), message or "可能有新消息！", fill=sf, font=fm)
     ts = _time.strftime("%H:%M", _time.localtime())
@@ -447,20 +470,24 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
     draw.text((time_x_right - (tb[2] - tb[0]), title_y),
               ts, fill=tif, font=ft)
 
-    card_img = card_4x.resize((_NATIVE_CARD_W, _NATIVE_CARD_H), Image.Resampling.LANCZOS)
-    card_alpha = card_mask_4x.resize((_NATIVE_CARD_W, _NATIVE_CARD_H), Image.Resampling.BOX)
+    card_img = card_4x.resize((card_w, card_h), Image.Resampling.LANCZOS)
+    card_alpha = card_mask_4x.resize((card_w, card_h), Image.Resampling.BOX)
     card_img.putalpha(card_alpha)
     return card_img, shadow_img
 
 
 def _render_native_card(app_name, message, style, rounded, icon_char,
-                        icon_path, icon_color=None):
+                        icon_path, icon_color=None, scale=1.0):
     """正式视觉（沿用 _render_banner 的图标/字体/配色）+ Native 阴影。
-    返回最终尺寸（520x176）RGBA PIL 图（含透明边距与柔和阴影）。"""
+    返回最终尺寸 RGBA PIL 图（scale=1.0 时 520x176，含透明边距与柔和阴影）。"""
+    dpi_scale = max(1.0, float(scale or 1.0))
     card_img, shadow_img = _render_native_card_layers(
-        app_name, message, style, rounded, icon_char, icon_path, icon_color)
+        app_name, message, style, rounded, icon_char, icon_path, icon_color,
+        scale=dpi_scale)
+    pad_l = max(1, round(_NATIVE_PAD[0] * dpi_scale))
+    pad_t = max(1, round(_NATIVE_PAD[2] * dpi_scale))
     composed = shadow_img.copy()
-    composed.alpha_composite(card_img, (_NATIVE_PAD[0], _NATIVE_PAD[2]))
+    composed.alpha_composite(card_img, (pad_l, pad_t))
     return composed
 
 
