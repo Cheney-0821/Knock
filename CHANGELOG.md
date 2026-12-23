@@ -6,9 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [1.6.4] - 2026-12-23
 
+### 修复
+- **高分屏清晰渲染（修复 #1）**：为设置窗口与后台弹窗进程开启 `PerMonitorV2` 高分屏感知，解决 Windows 125% / 150% / 200% 缩放下界面与弹窗被系统拉伸发糊的问题。感谢 [@wqinf](https://github.com/wqinf) 在 #1 中反馈此问题！
+- **桌面弹窗原生按 DPI 缩放**：通知卡片、图标、字体、圆角与阴影按主屏缩放比例原生绘制，并在高缩放小屏下自动限制设置窗口尺寸不超出可用工作区。
+
+<details>
+<summary>English</summary>
+
 ### Fixed
 - **Crisp Per-Monitor V2 HiDPI rendering (fixes #1)**: added `PerMonitorV2` DPI awareness to both the unpackaged WinUI 3 settings window (`app.manifest`) and the background service (`SetProcessDpiAwarenessContext`), eliminating Windows bitmap upscaling blur on 125% / 150% / 200% displays. Thanks to [@wqinf](https://github.com/wqinf) for reporting this in #1!
 - **Native DPI-scaled desktop popups**: rendered floating notification cards, icons, typography, rounded corners, and soft shadows natively at the primary display's DPI scale while clamping the settings window cleanly inside the work area on compact high-DPI screens.
+
+</details>
 
 ## [1.6.3] - 2026-12-22
 

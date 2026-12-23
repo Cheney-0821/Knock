@@ -40,6 +40,9 @@ class R2ManifestTests(unittest.TestCase):
     def test_extract_changelog_notes_reads_matching_version(self) -> None:
         notes = extract_changelog_notes(ROOT / "CHANGELOG.md", "1.6.0")
         self.assertIn("First public open-source release", notes)
+        notes_164 = extract_changelog_notes(ROOT / "CHANGELOG.md", "1.6.4")
+        self.assertIn("高分屏清晰渲染", notes_164)
+        self.assertIn("<summary>English</summary>", notes_164)
         self.assertEqual(extract_changelog_notes(ROOT / "CHANGELOG.md", "9.9.9"), "")
 
     def test_cli_writes_manifest_sha256_and_release_notes(self) -> None:

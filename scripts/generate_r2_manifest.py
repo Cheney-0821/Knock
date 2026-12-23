@@ -151,14 +151,14 @@ def format_github_release_notes(
     body_lines = [f"## Knock v{version}", ""]
     if changelog_notes.strip():
         body_lines.extend([changelog_notes.strip(), ""])
-    body_lines.append("### Verification & Checksums")
+    body_lines.append("### 校验信息 / Verification & Checksums")
     if commit.strip():
-        body_lines.append(f"- **Source commit:** `{commit.strip()}`")
-    body_lines.append(f"- **File:** `{installer_name}` (`{size:,}` bytes)")
+        body_lines.append(f"- **源码提交 / Source commit:** `{commit.strip()}`")
+    body_lines.append(f"- **安装包 / File:** `{installer_name}` (`{size:,}` bytes)")
     body_lines.append(f"- **SHA-256:** `{sha256.upper()}`")
     body_lines.extend([
         "",
-        "> **Note:** This Windows installer is not code-signed. Windows SmartScreen may show an unrecognized publisher warning; please verify the SHA-256 checksum above rather than disabling Windows security protections.",
+        "> **提示 / Note**：当前 Windows 安装包暂未签名，Windows SmartScreen 可能会提示「未知发布者」。建议核对上方 SHA-256 校验值确认文件一致，无需关闭系统安全防护。（This Windows installer is not code-signed; verify the SHA-256 checksum above rather than disabling Windows security protections.）",
         "",
     ])
     return "\n".join(body_lines)
