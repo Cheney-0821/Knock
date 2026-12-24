@@ -11,6 +11,121 @@ import popup
 from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
 from core_settings import STATS_FILE, DEFAULTS, load_settings, get_equivalent_process_names
 
+# Windows SHQueryUserNotificationState constants
+QUNS_NOT_PRESENT = 1
+QUNS_BUSY = 2
+QUNS_RUNNING_D3D_FULL_SCREEN = 3
+QUNS_PRESENTATION_MODE = 4
+QUNS_ACCEPTS_NOTIFICATIONS = 5
+QUNS_QUIET_TIME = 6
+QUNS_APP = 7
+
+_FULLSCREEN_QUNS_STATES = frozenset({
+    QUNS_BUSY,
+    QUNS_RUNNING_D3D_FULL_SCREEN,
+    QUNS_PRESENTATION_MODE,
+})
+
+_EXCLUDED_FULLSCREEN_CLASSES = frozenset({
+    "progman",
+    "workerw",
+    "shell_traywnd",
+    "shell_secondarytraywnd",
+    "notifyiconoverflowwindow",
+    "tasklistthumbnailwnd",
+    "multitaskingviewframe",
+    "dv2controlhost",
+    "lockscreenbackstopframe",
+})
+
+_SHELL_HOST_CLASSES = frozenset({
+    "windows.ui.core.corewindow",
+    "xaml_windowedpopupclass",
+})
+
+_SHELL_HOST_PROCESSES = frozenset({
+    "explorer.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+    "startmenuexperiencehost.exe",
+    "shellexperiencehost.exe",
+    "textinputhost.exe",
+    "lockapp.exe",
+})
+
+
+def evaluate_fullscreen_state(
+    *,
+    quns_state: int | None = None,
+    fg_hwnd: int = 0,
+    fg_visible: bool = False,
+    fg_iconic: bool = False,
+    fg_is_desktop_or_shell: bool = False,
+    fg_class: str = "",
+    fg_proc: str = "",
+    fg_rect: tuple[int, int, int, int] | None = None,
+    monitor_rect: tuple[int, int, int, int] | None = None,
+    work_rect: tuple[int, int, int, int] | None = None,
+    fg_is_zoomed: bool = False,
+    fg_has_caption: bool = False,
+    tolerance: int = 2,
+) -> bool:
+    """Pure decision helper distinguishing true fullscreen from normal maximized windows.
+
+    Layer 1: Windows Shell SHQueryUserNotificationState (exclusive D3D fullscreen,
+    OS-recognized fullscreen/video/F11, presentation mode). Deliberately excludes
+    QUNS_NOT_PRESENT (lock screen) so pin-until-click notifications still appear
+    while away from the desk.
+
+    Layer 2: Foreground DWM visible bounds vs monitor rcMonitor (catches DX12/Vulkan
+    borderless fullscreen and secondary-monitor fullscreen when QUNS lags as 5),
+    while strictly excluding desktop/shell windows and maximized framed/frameless windows.
+    """
+    if quns_state in _FULLSCREEN_QUNS_STATES:
+        return True
+
+    if not fg_hwnd or not fg_visible or fg_iconic or fg_is_desktop_or_shell:
+        return False
+
+    cls_norm = (fg_class or "").strip().casefold()
+    proc_norm = (fg_proc or "").strip().casefold()
+    if cls_norm in _EXCLUDED_FULLSCREEN_CLASSES:
+        return False
+    if cls_norm in _SHELL_HOST_CLASSES and proc_norm in _SHELL_HOST_PROCESSES:
+        return False
+    if proc_norm == "lockapp.exe":
+        return False
+
+    if not fg_rect or not monitor_rect:
+        return False
+    fl, ft, fr, fb = fg_rect
+    ml, mt, mr, mb = monitor_rect
+    if mr <= ml or mb <= mt or fr <= fl or fb <= ft:
+        return False
+
+    covers_monitor = (
+        fl <= ml + tolerance
+        and ft <= mt + tolerance
+        and fr >= mr - tolerance
+        and fb >= mb - tolerance
+    )
+    if not covers_monitor:
+        return False
+
+    has_visible_taskbar = False
+    if work_rect is not None:
+        wl, wt, wr, wb = work_rect
+        has_visible_taskbar = (wl > ml or wt > mt or wr < mr or wb < mb)
+
+    if has_visible_taskbar:
+        # On a monitor with a visible taskbar, maximized windows stop at rcWork;
+        # covering rcMonitor (over the taskbar) means genuine fullscreen.
+        return True
+
+    # On monitors with auto-hide taskbar or no taskbar (rcWork == rcMonitor),
+    # exclude both normal maximized windows (is_zoomed) and titled windows (has_caption).
+    return (not fg_is_zoomed) and (not fg_has_caption)
+
 class MonitorCoreMixin:
     def _clear_app_session_state(self, app: str, lv: dict | None = None) -> None:
         """Drop all per-app WASAPI identity/history state when a target is removed."""
@@ -176,6 +291,122 @@ class MonitorCoreMixin:
         except:
             pass
         return False
+
+    @staticmethod
+    def _is_fullscreen_app_active() -> bool:
+        """检查当前是否有应用处于真全屏状态（游戏/全屏视频/F11/演示），排除普通最大化与锁屏。"""
+        if _sys.platform != "win32":
+            return False
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+            import psutil
+            import win32con
+            import win32gui
+            import win32process
+
+            quns_state = None
+            try:
+                shell32 = ctypes.WinDLL("shell32")
+                st = ctypes.c_int(0)
+                if shell32.SHQueryUserNotificationState(ctypes.byref(st)) == 0:
+                    quns_state = int(st.value)
+            except Exception:
+                quns_state = None
+
+            if quns_state in _FULLSCREEN_QUNS_STATES:
+                return True
+
+            user32 = ctypes.windll.user32
+            fg = win32gui.GetForegroundWindow()
+            if not fg:
+                return False
+
+            fg_visible = bool(win32gui.IsWindowVisible(fg))
+            fg_iconic = bool(win32gui.IsIconic(fg))
+            desktop_hwnd = user32.GetDesktopWindow()
+            shell_hwnd = user32.GetShellWindow()
+            fg_is_desktop_or_shell = fg in (desktop_hwnd, shell_hwnd)
+
+            try:
+                fg_class = win32gui.GetClassName(fg) or ""
+            except Exception:
+                fg_class = ""
+
+            fg_proc = ""
+            try:
+                _, fg_pid = win32process.GetWindowThreadProcessId(fg)
+                if fg_pid:
+                    fg_proc = psutil.Process(fg_pid).name() or ""
+            except Exception:
+                fg_proc = ""
+
+            fg_rect = None
+            try:
+                dwmapi = ctypes.WinDLL("dwmapi")
+                dr = wt.RECT()
+                # DWMWA_EXTENDED_FRAME_BOUNDS = 9
+                if dwmapi.DwmGetWindowAttribute(fg, 9, ctypes.byref(dr), ctypes.sizeof(dr)) == 0:
+                    if dr.right > dr.left and dr.bottom > dr.top:
+                        fg_rect = (int(dr.left), int(dr.top), int(dr.right), int(dr.bottom))
+            except Exception:
+                fg_rect = None
+            if fg_rect is None:
+                try:
+                    fg_rect = tuple(int(v) for v in win32gui.GetWindowRect(fg))
+                except Exception:
+                    fg_rect = None
+
+            monitor_rect = None
+            work_rect = None
+            try:
+                hmon = user32.MonitorFromWindow(fg, 2)  # MONITOR_DEFAULTTONEAREST
+                if hmon:
+                    class _MONITORINFO(ctypes.Structure):
+                        _fields_ = [
+                            ("cbSize", wt.DWORD),
+                            ("rcMonitor", wt.RECT),
+                            ("rcWork", wt.RECT),
+                            ("dwFlags", wt.DWORD),
+                        ]
+                    mi = _MONITORINFO()
+                    mi.cbSize = ctypes.sizeof(_MONITORINFO)
+                    if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                        monitor_rect = (
+                            int(mi.rcMonitor.left), int(mi.rcMonitor.top),
+                            int(mi.rcMonitor.right), int(mi.rcMonitor.bottom),
+                        )
+                        work_rect = (
+                            int(mi.rcWork.left), int(mi.rcWork.top),
+                            int(mi.rcWork.right), int(mi.rcWork.bottom),
+                        )
+            except Exception:
+                monitor_rect = None
+                work_rect = None
+
+            try:
+                style = win32gui.GetWindowLong(fg, win32con.GWL_STYLE)
+                fg_has_caption = (style & win32con.WS_CAPTION) == win32con.WS_CAPTION
+            except Exception:
+                fg_has_caption = False
+            fg_is_zoomed = bool(user32.IsZoomed(fg))
+
+            return evaluate_fullscreen_state(
+                quns_state=quns_state,
+                fg_hwnd=int(fg),
+                fg_visible=fg_visible,
+                fg_iconic=fg_iconic,
+                fg_is_desktop_or_shell=fg_is_desktop_or_shell,
+                fg_class=fg_class,
+                fg_proc=fg_proc,
+                fg_rect=fg_rect,
+                monitor_rect=monitor_rect,
+                work_rect=work_rect,
+                fg_is_zoomed=fg_is_zoomed,
+                fg_has_caption=fg_has_caption,
+            )
+        except Exception:
+            return False
 
     @staticmethod
     def _get_session_identity(ses, proc_name_lower: str) -> tuple[tuple | None, tuple]:
@@ -493,6 +724,13 @@ class MonitorCoreMixin:
                                 self._record_diagnostic_event(
                                     "notification_suppressed", app=app, process=proc,
                                     reason="do_not_disturb",
+                                )
+                                la[app] = now
+                                continue
+                            if self._is_fullscreen_app_active():
+                                self._record_diagnostic_event(
+                                    "notification_suppressed", app=app, process=proc,
+                                    reason="fullscreen_active",
                                 )
                                 la[app] = now
                                 continue
