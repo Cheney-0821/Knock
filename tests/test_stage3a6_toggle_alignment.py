@@ -22,7 +22,7 @@ class Stage3A6ToggleAlignmentTests(unittest.TestCase):
             root = ET.parse(UI / "Pages" / page).getroot()
             toggles.extend(root.findall(f".//{XAML_NS}ToggleSwitch"))
 
-        self.assertEqual(len(toggles), 5)
+        self.assertEqual(len(toggles), 6)
         for toggle in toggles:
             with self.subTest(name=toggle.attrib.get(
                 "{http://schemas.microsoft.com/winfx/2006/xaml}Name",

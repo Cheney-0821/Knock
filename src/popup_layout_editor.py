@@ -131,14 +131,16 @@ def _find_knock_icon_path() -> str | None:
 
 def compute_corner_resize(corner: str, anchor_x: float, anchor_y: float,
                           cursor_x: float, cursor_y: float,
-                          dpi_scale: float, work_rect: tuple[int, int, int, int]):
+                          dpi_scale: float, work_rect: tuple[int, int, int, int],
+                          template: str = "macos"):
     """Compute aspect-locked (new_scale, card_x, card_y, card_w, card_h) from corner drag.
 
     Pure geometry helper (unit-testable without Win32 windows).
     """
     dpi = max(1.0, float(dpi_scale or 1.0))
-    base_w = popup._NATIVE_CARD_W * dpi
-    base_h = popup._NATIVE_CARD_H * dpi
+    metrics = popup.get_template_metrics(template)
+    base_w = metrics["w"] * dpi
+    base_h = metrics["h"] * dpi
 
     req_w = (cursor_x - anchor_x) if corner in ("tr", "br") else (anchor_x - cursor_x)
     req_h = (cursor_y - anchor_y) if corner in ("bl", "br") else (anchor_y - cursor_y)
@@ -214,22 +216,28 @@ def _render_editor_surface(
     hover_zone: str | None,
     active_zone: str | None,
     icon_path: str | None,
+    template: str = "macos",
 ):
     """Render the unified editor RGBA surface (card + 4 corner handles + floating toolbar).
 
     Returns (rgba_img, card_offset_xy, hit_boxes) where hit_boxes maps button/handle
     names to local (x1, y1, x2, y2) rectangles.
     """
+    from popup_glass import normalize_popup_template, resolve_effective_theme
+
     dpi = max(1.0, float(dpi_scale or 1.0))
     scale = clamp_popup_scale(user_scale)
+    tmpl = normalize_popup_template(template)
+    eff_style = resolve_effective_theme(style)
     strings = _editor_strings(lang)
-    is_dark = style == "dark"
+    is_dark = eff_style == "dark"
+    metrics = popup.get_template_metrics(tmpl, rounded=rounded)
 
     # Render authentic Knock notification card at exact target physical size
     card_img, _ = popup._render_native_card_layers(
         "Knock",
         strings["hint"],
-        style,
+        eff_style,
         rounded,
         "K",
         icon_path,
@@ -238,6 +246,8 @@ def _render_editor_surface(
         size_scale=scale,
         time_text="",
         skip_shadow=True,
+        template=tmpl,
+        translucent=False,
     )
     cw, ch = card_img.size
 
@@ -290,7 +300,7 @@ def _render_editor_surface(
     sh_s = 2
     shadow_mask = Image.new("L", (win_w * sh_s, win_h * sh_s), 0)
     sm_draw = ImageDraw.Draw(shadow_mask)
-    cr_card_f = popup._NATIVE_CR * dpi * scale if rounded else 0.0
+    cr_card_f = metrics["cr"] * dpi * scale
     sm_draw.rounded_rectangle(
         [
             card_ox * sh_s,
@@ -325,14 +335,15 @@ def _render_editor_surface(
     chrome = Image.new("RGBA", (win_w * ss, win_h * ss), (0, 0, 0, 0))
     draw = ImageDraw.Draw(chrome)
 
-    # Subtle live scale percentage pill inside card top-right (replaces timestamp visually)
+    # Subtle live scale percentage pill inside card top-right (avoid colliding with Win11 close 'x')
     pct_text = f"{int(round(scale * 100))}%"
     pbb = draw.textbbox((0, 0), pct_text, font=badge_font_ss)
     pw_ss = (pbb[2] - pbb[0]) + round(14 * dpi * ss)
     ph_ss = (pbb[3] - pbb[1]) + round(6 * dpi * ss)
-    px2_ss = (card_ox + cw) * ss - round(14 * dpi * ss)
+    pill_right_inset = round((42 if tmpl == "win11" else 14) * dpi * ss)
+    px2_ss = (card_ox + cw) * ss - pill_right_inset
     px1_ss = px2_ss - pw_ss
-    py1_ss = card_oy * ss + round(14 * dpi * ss)
+    py1_ss = card_oy * ss + round((12 if tmpl == "win11" else 14) * dpi * ss)
     py2_ss = py1_ss + ph_ss
     is_resizing = active_zone in ("tl", "tr", "bl", "br")
     pill_fill = (
@@ -478,7 +489,8 @@ class PopupLayoutEditor:
         # Mutable session state (owned by editor thread while open)
         self._on_save = None
         self._on_close = None
-        self._style = "light"
+        self._style = "auto"
+        self._template = "macos"
         self._rounded = True
         self._lang = "zh-CN"
         self._icon_path: str | None = None
@@ -587,6 +599,7 @@ class PopupLayoutEditor:
             hover_zone=self._hover_zone,
             active_zone=self._drag_mode,
             icon_path=self._icon_path,
+            template=self._template,
         )
         self._card_ox, self._card_oy = ox, oy
         self._hit_boxes = hit_boxes
@@ -629,12 +642,13 @@ class PopupLayoutEditor:
             (work_rect[1] + work_rect[3]) // 2,
         )
         self._user_scale = 1.0
-        cw = max(1, round(popup._NATIVE_CARD_W * dpi_scale))
-        ch = max(1, round(popup._NATIVE_CARD_H * dpi_scale))
-        pad_l = max(1, round(popup._NATIVE_PAD[0] * dpi_scale))
-        pad_r = max(1, round(popup._NATIVE_PAD[1] * dpi_scale))
-        pad_t = max(1, round(popup._NATIVE_PAD[2] * dpi_scale))
-        pad_b = max(1, round(popup._NATIVE_PAD[3] * dpi_scale))
+        metrics = popup.get_template_metrics(self._template, rounded=self._rounded)
+        cw = max(1, round(metrics["w"] * dpi_scale))
+        ch = max(1, round(metrics["h"] * dpi_scale))
+        pad_l = max(1, round(metrics["pad"][0] * dpi_scale))
+        pad_r = max(1, round(metrics["pad"][1] * dpi_scale))
+        pad_t = max(1, round(metrics["pad"][2] * dpi_scale))
+        pad_b = max(1, round(metrics["pad"][3] * dpi_scale))
         bx, by = anchor_position(
             "右上", cw + pad_l + pad_r, ch + pad_t + pad_b,
             (pad_l, pad_t, cw, ch), work_rect, dpi_scale,
@@ -755,8 +769,9 @@ class PopupLayoutEditor:
                 if dpi_changed:
                     ratio = mon["scale"] / max(1.0, self._dpi_scale)
                     self._dpi_scale = mon["scale"]
-                    self._card_w = max(1, round(popup._NATIVE_CARD_W * self._dpi_scale * self._user_scale))
-                    self._card_h = max(1, round(popup._NATIVE_CARD_H * self._dpi_scale * self._user_scale))
+                    metrics = popup.get_template_metrics(self._template, rounded=self._rounded)
+                    self._card_w = max(1, round(metrics["w"] * self._dpi_scale * self._user_scale))
+                    self._card_h = max(1, round(metrics["h"] * self._dpi_scale * self._user_scale))
                     # Re-anchor grab offset proportionally so card stays under the cursor
                     grab_dx = round((self._drag_start_pt[0] - self._drag_start_card[0]) * ratio)
                     grab_dy = round((self._drag_start_pt[1] - self._drag_start_card[1]) * ratio)
@@ -788,6 +803,7 @@ class PopupLayoutEditor:
                     float(pt.y),
                     self._dpi_scale,
                     self._work_rect,
+                    template=self._template,
                 )
                 if (scale != self._user_scale or cx != self._card_x or cy != self._card_y):
                     self._user_scale = scale
@@ -866,7 +882,8 @@ class PopupLayoutEditor:
 
     def _run_session(self, cfg: dict):
         try:
-            self._style = cfg.get("banner_style", "light")
+            self._style = cfg.get("banner_style", "auto")
+            self._template = cfg.get("popup_template", "macos")
             self._rounded = bool(cfg.get("banner_rounded", True))
             self._lang = cfg.get("language", "auto")
             self._icon_path = _find_knock_icon_path()
@@ -888,12 +905,13 @@ class PopupLayoutEditor:
             )
 
             render_scale = dpi_scale * self._user_scale
-            cw = max(1, round(popup._NATIVE_CARD_W * render_scale))
-            ch = max(1, round(popup._NATIVE_CARD_H * render_scale))
-            pad_l = max(1, round(popup._NATIVE_PAD[0] * render_scale))
-            pad_r = max(1, round(popup._NATIVE_PAD[1] * render_scale))
-            pad_t = max(1, round(popup._NATIVE_PAD[2] * render_scale))
-            pad_b = max(1, round(popup._NATIVE_PAD[3] * render_scale))
+            metrics = popup.get_template_metrics(self._template, rounded=self._rounded)
+            cw = max(1, round(metrics["w"] * render_scale))
+            ch = max(1, round(metrics["h"] * render_scale))
+            pad_l = max(1, round(metrics["pad"][0] * render_scale))
+            pad_r = max(1, round(metrics["pad"][1] * render_scale))
+            pad_t = max(1, round(metrics["pad"][2] * render_scale))
+            pad_b = max(1, round(metrics["pad"][3] * render_scale))
             bx, by = anchor_position(
                 pos, cw + pad_l + pad_r, ch + pad_t + pad_b,
                 (pad_l, pad_t, cw, ch), work_rect, dpi_scale,

@@ -123,9 +123,12 @@ class UxPolishTests(unittest.TestCase):
         self.assertIn("AutoDownloadCheckBox", about)
         self.assertIn("QuietExpander", quiet)
         self.assertIn("HeaderIconGlyph=", overview)
-        self.assertEqual(appearance.count("HeaderIconGlyph="), 7)
-        for ctrl in ("CustomizeLayoutButton", "StackModeCombo", "EnterAnimationCombo", "SlideDirectionCombo", "PreviewPopupsButton"):
+        self.assertEqual(appearance.count("HeaderIconGlyph="), 8)
+        for ctrl in ("PopupTemplateCombo", "GlassExpander", "TranslucentToggle", "BlurOpacityCombo", "CustomizeLayoutButton", "StackModeCombo", "EnterAnimationCombo", "SlideDirectionCombo", "PreviewPopupsButton"):
             self.assertIn(ctrl, appearance)
+        self.assertNotIn("TemplateWin10Item", appearance)
+        self.assertNotIn("GlassModeCombo", appearance)
+        self.assertNotIn("BlurOpacitySlider", appearance)
         about_cs = (ROOT / "ui_winui" / "Knock.UI" / "Pages" / "AboutPage.xaml.cs").read_text(encoding="utf-8")
         self.assertNotIn("DefaultButton = ContentDialogButton.Close", about_cs)
         self.assertIn("https://knock-feedback.cheneylab.cn/api/feedback", uploader)

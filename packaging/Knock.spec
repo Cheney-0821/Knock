@@ -43,6 +43,8 @@ a = Analysis(
         'tkinterdnd2',
         'popup_stack_layout',
         'popup_layout_editor',
+        'popup_glass',
+        'popup_gpu_blur',
         *_uia_hiddenimports,
     ],
     hookspath=[os.path.join(_root, 'packaging', 'hooks')],

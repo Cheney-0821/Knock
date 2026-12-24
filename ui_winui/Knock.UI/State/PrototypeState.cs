@@ -20,6 +20,10 @@ public sealed class PrototypeState
     public string StackMode { get; private set; } = "stack";
     public string EnterAnimation { get; private set; } = "slide";
     public string SlideDirection { get; private set; } = "auto";
+    public string PopupTemplate { get; private set; } = "macos";
+    public bool PopupTranslucent { get; private set; } = true;
+    public int PopupBlurOpacity { get; private set; } = 50;
+    public string BannerStyle { get; private set; } = "auto";
     public bool LayoutEditorOpen { get; private set; }
     public int DurationSeconds { get; private set; } = 5;
     public bool SoundEnabled { get; private set; }
@@ -55,6 +59,22 @@ public sealed class PrototypeState
             EnterAnimation = snapshot.EnterAnimation is "fade" or "pop" ? snapshot.EnterAnimation : "slide";
             SlideDirection = snapshot.SlideDirection is "top" or "bottom" or "left" or "right"
                 ? snapshot.SlideDirection : "auto";
+            PopupTemplate = snapshot.PopupTemplate is "win11" ? "win11" : "macos";
+            PopupTranslucent = snapshot.PopupTranslucent;
+            PopupBlurOpacity = snapshot.PopupBlurOpacity switch
+            {
+                <= 0 => 50,
+                <= 35 => 20,
+                >= 65 => 80,
+                _ => 50
+            };
+            BannerStyle = snapshot.BannerStyle is "light" or "dark" ? snapshot.BannerStyle : "auto";
+            ThemeSelection = BannerStyle switch
+            {
+                "light" => 1,
+                "dark" => 2,
+                _ => 0
+            };
             LayoutEditorOpen = snapshot.LayoutEditorOpen;
             DurationSeconds = Math.Clamp(snapshot.Duration, 1, 10);
             SoundEnabled = snapshot.SoundEnabled;

@@ -674,7 +674,7 @@ class MonitorCoreMixin:
             from i18n import resolve_popup_message
             pin = s.get("pin_until_click", False)
             msg = resolve_popup_message(s.get("custom_message"), lang=s.get("language", "auto"))
-            style = s.get("banner_style", "light"); rounded = s.get("banner_rounded", True)
+            style = s.get("banner_style", "auto"); rounded = s.get("banner_rounded", True)
             icons = s.get("icons", {}); ico_chars = s.get("icon_chars", {})
             ico_colors = s.get("icon_colors", {})
             raw = s.get("targets", DEFAULTS["targets"])
@@ -760,6 +760,9 @@ class MonitorCoreMixin:
                                     stack_mode=s.get("stack_mode", "stack"),
                                     enter_animation=s.get("enter_animation", "slide"),
                                     slide_direction=s.get("slide_direction", "auto"),
+                                    template=s.get("popup_template", "macos"),
+                                    translucent=s.get("popup_translucent", True),
+                                    blur_opacity=s.get("popup_blur_opacity", 50),
                                     diagnostic_callback=lambda event, code=None, _app=app, _proc=proc: self._record_diagnostic_event(
                                         event, app=_app, process=_proc, code=code,
                                     ),

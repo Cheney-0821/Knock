@@ -18,6 +18,16 @@ public sealed partial class MainWindow : Window
 {
     public static MainWindow? CurrentWindow { get; private set; }
     public void SetAppTheme(ElementTheme theme) => Root.RequestedTheme = theme;
+    public void ApplyThemeFromState()
+    {
+        ElementTheme theme = PrototypeState.Current.ThemeSelection switch
+        {
+            1 => ElementTheme.Light,
+            2 => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
+        SetAppTheme(theme);
+    }
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
 
     public MainWindow()
@@ -75,6 +85,7 @@ public sealed partial class MainWindow : Window
         {
             var snapshot = await CoreClient.Current.ExecuteAsync(action, arguments);
             PrototypeState.Current.Apply(snapshot);
+            ApplyThemeFromState();
             ApplyLocalization();
             if (MainFrame.Content is IBackendRefreshable current) current.RefreshFromState();
             BackendStatus.IsOpen = false;

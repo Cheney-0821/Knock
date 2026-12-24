@@ -82,27 +82,137 @@ def _get_native_backend():
 
 
 def show_popup(app_name, message="", position="右上", duration=5, sound=True,
-               style="light", rounded=True, icon_char="", icon_path=None,
+               style="auto", rounded=True, icon_char="", icon_path=None,
                proc_name=None, icon_color=None, diagnostic_callback=None,
                popup_scale=1.0, custom_anchor=None, stack_mode="stack",
-               enter_animation="slide", slide_direction="auto"):
+               enter_animation="slide", slide_direction="auto",
+               template="macos", translucent=True, blur_opacity=50):
     """对外弹窗入口。迁移期：USE_NATIVE_POPUP=True 走 Native backend；
     Native 路径初始化失败 / thread 死亡 / 提交失败（show 返回 False）时
     记录并回退旧 Tk 队列。"""
     if USE_NATIVE_POPUP:
         try:
-            from popup_stack_layout import clamp_popup_scale
-            _, dpi_scale = popup_native.get_target_monitor_geometry(position, custom_anchor)
+            from popup_glass import (
+                capture_desktop_backdrop,
+                get_frost_params,
+                normalize_blur_opacity,
+                normalize_popup_template,
+                resolve_effective_theme,
+                sample_backdrop_luminance,
+                should_use_dark_glass,
+            )
+            from popup_stack_layout import anchor_position, clamp_popup_scale
+
+            tmpl = normalize_popup_template(template)
+            eff_style = resolve_effective_theme(style)
+            use_glass = bool(translucent)
+            g_opacity = normalize_blur_opacity(blur_opacity)
+
+            work_rect, dpi_scale = popup_native.get_target_monitor_geometry(position, custom_anchor)
             user_scale = clamp_popup_scale(popup_scale, default=1.0)
             total_scale = dpi_scale * user_scale
-            card_img, shadow_img = _render_native_card_layers(
-                app_name, message, style, rounded,
-                icon_char, icon_path, icon_color,
-                scale=dpi_scale, size_scale=user_scale)
-            pad_l = max(1, round(_NATIVE_PAD[0] * total_scale))
-            pad_t = max(1, round(_NATIVE_PAD[2] * total_scale))
+            metrics = get_template_metrics(tmpl, rounded=rounded)
+            card_w = max(1, round(metrics["w"] * total_scale))
+            card_h = max(1, round(metrics["h"] * total_scale))
+            pad_l = max(1, round(metrics["pad"][0] * total_scale))
+            pad_r = max(1, round(metrics["pad"][1] * total_scale))
+            pad_t = max(1, round(metrics["pad"][2] * total_scale))
+            pad_b = max(1, round(metrics["pad"][3] * total_scale))
+
+            backend = _get_native_backend()
+            use_gpu_blur = use_glass and backend.has_gpu_blur()
+            backdrop_img = None
+            backdrop_pad = 0
+            dark_glass = (eff_style == "dark")
+
+            if use_glass:
+                bx, by = anchor_position(
+                    position,
+                    card_w + pad_l + pad_r,
+                    card_h + pad_t + pad_b,
+                    (pad_l, pad_t, card_w, card_h),
+                    work_rect,
+                    dpi_scale,
+                    side_margin=popup_native.SIDE_MARGIN_DIP,
+                    top_margin=popup_native.TOP_MARGIN_DIP,
+                    custom_anchor=custom_anchor,
+                )
+                target_cx = bx + pad_l
+                target_cy = by + pad_t
+                exclude_hwnds = backend.get_active_hwnds()
+                if use_gpu_blur:
+                    # Only sample fast desktop luminance when in light theme for adaptive contrast
+                    bg_luma = None
+                    if eff_style != "dark":
+                        bg_luma = sample_backdrop_luminance(
+                            target_cx, target_cy, card_w, card_h,
+                            exclude_hwnds=exclude_hwnds,
+                        )
+                    dark_glass = should_use_dark_glass(
+                        eff_style, bg_luma, translucent=True, blur_opacity=g_opacity
+                    )
+                else:
+                    # CPU frosted fallback when GPU Composition is unavailable
+                    backdrop_pad = max(16, round(24 * total_scale))
+                    backdrop_img = capture_desktop_backdrop(
+                        target_cx - backdrop_pad,
+                        target_cy - backdrop_pad,
+                        card_w + backdrop_pad * 2,
+                        card_h + backdrop_pad * 2,
+                        exclude_hwnds=exclude_hwnds,
+                    )
+                    from popup_glass import compute_image_luminance
+                    bg_luma = compute_image_luminance(backdrop_img) if eff_style != "dark" else None
+                    dark_glass = should_use_dark_glass(
+                        eff_style, bg_luma, translucent=True, blur_opacity=g_opacity
+                    )
+
+            frozen_time = _time.strftime("%H:%M", _time.localtime())
+            dark_glass_box = [dark_glass]
+            backdrop_box = [backdrop_img]
+
+            def _render_variant(hover_state="none", *, override_dark=None, skip_shadow=True):
+                dg = dark_glass_box[0] if override_dark is None else bool(override_dark)
+                return _render_native_card_layers(
+                    app_name, message, eff_style, rounded,
+                    icon_char, icon_path, icon_color,
+                    scale=dpi_scale, size_scale=user_scale,
+                    time_text=frozen_time,
+                    skip_shadow=skip_shadow,
+                    template=tmpl,
+                    translucent=use_glass,
+                    blur_opacity=g_opacity,
+                    gpu_blur=use_gpu_blur,
+                    dark_glass_override=(dg if use_glass else None),
+                    backdrop_image=backdrop_box[0],
+                    backdrop_pad=backdrop_pad,
+                    hover_state=hover_state,
+                )
+
+            card_img, shadow_img = _render_variant("none", skip_shadow=False)
+            close_rect = _get_close_button_rect(tmpl, total_scale)
+
+            gpu_blur_spec = None
+            adaptive_contrast = None
+            if use_gpu_blur:
+                frost = get_frost_params(g_opacity, dpi_scale=total_scale)
+                gpu_blur_spec = {
+                    "blur_amount": float(frost["gpu_blur"]),
+                    "corner_radius": float(metrics["cr"] * total_scale),
+                }
+                if eff_style != "dark":
+                    adaptive_contrast = {
+                        "eff_style": eff_style,
+                        "blur_opacity": g_opacity,
+                        "dark_glass_box": dark_glass_box,
+                        "render_rest": lambda dg: _render_variant("none", override_dark=dg, skip_shadow=True)[0],
+                    }
+
+            def _render_hover(hover_state):
+                return _render_variant(hover_state, skip_shadow=True)[0]
+
             dur_ms = int(duration * 1000) if duration and duration > 0 else 0
-            ok = _get_native_backend().show(
+            ok = backend.show(
                 card_img, dur_ms, position,
                 card_rect=(pad_l, pad_t,
                            card_img.size[0], card_img.size[1]),
@@ -114,7 +224,13 @@ def show_popup(app_name, message="", position="右上", duration=5, sound=True,
                 custom_anchor=custom_anchor,
                 stack_mode=stack_mode,
                 enter_animation=enter_animation,
-                slide_direction=slide_direction)
+                slide_direction=slide_direction,
+                close_rect=close_rect,
+                render_hover=_render_hover,
+                hover_shows_close=(tmpl == "macos"),
+                gpu_blur_spec=gpu_blur_spec,
+                adaptive_contrast=adaptive_contrast,
+            )
             if not ok:
                 raise RuntimeError("native submission failed")
             sound_result = "disabled" if not sound else "played"
@@ -384,33 +500,159 @@ def _open_im_for(app_name, proc_name, diagnostic_callback=None):
     print(f"[click] OPEN_IM_END {int((_t.time() - t0) * 1000)}ms")
 
 
+POPUP_TEMPLATE_SPECS = {
+    # Authentic macOS-inspired rounded notification banner (original Knock proportions)
+    "macos": {
+        "w": _NATIVE_CARD_W,
+        "h": _NATIVE_CARD_H,
+        "cr": _NATIVE_CR,
+        "pad": _NATIVE_PAD,
+        "blur": _NATIVE_BLUR,
+        "offset_y": _NATIVE_OFFSET_Y,
+        "peak": _NATIVE_PEAK,
+        "close_dip": (0, 0, 24, 24),
+    },
+    # Windows 11 native Fluent 2 Toast (364px width, 8px OverlayCornerRadius, 16px pad)
+    "win11": {
+        "w": 364,
+        "h": 94,
+        "cr": 8,
+        "pad": (32, 32, 28, 36),
+        "blur": 14,
+        "offset_y": 4,
+        "peak": 38,
+        "close_dip": (328, 10, 356, 36),
+    },
+}
+
+
+def get_template_metrics(template: str = "macos", *, rounded: bool = True) -> dict:
+    from popup_glass import normalize_popup_template
+    tmpl = normalize_popup_template(template)
+    spec = dict(POPUP_TEMPLATE_SPECS[tmpl])
+    if not rounded:
+        spec["cr"] = 0
+    return spec
+
+
+def _get_close_button_rect(template: str, render_scale: float) -> tuple[int, int, int, int]:
+    spec = get_template_metrics(template)
+    x1, y1, x2, y2 = spec["close_dip"]
+    return (
+        round(x1 * render_scale),
+        round(y1 * render_scale),
+        round(x2 * render_scale),
+        round(y2 * render_scale),
+    )
+
+
+def _truncate_text(draw, text: str, font, max_w: int) -> str:
+    if not text or max_w <= 0:
+        return text or ""
+    bb = draw.textbbox((0, 0), text, font=font)
+    if (bb[2] - bb[0]) <= max_w:
+        return text
+    ell = "…"
+    lo, hi = 0, len(text)
+    best = ell
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        cand = text[:mid].rstrip() + ell
+        cbb = draw.textbbox((0, 0), cand, font=font)
+        if (cbb[2] - cbb[0]) <= max_w:
+            best = cand
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
+def _draw_crisp_x(draw, cx: float, cy: float, half: float, color, width: int):
+    draw.line([(cx - half, cy - half), (cx + half, cy + half)], fill=color, width=width)
+    draw.line([(cx + half, cy - half), (cx - half, cy + half)], fill=color, width=width)
+
+
+def _draw_text_adaptive(draw, pos, text, fill, font, *, liquid_halo: bool, dark: bool, px_scale: float):
+    if liquid_halo:
+        halo_col = (0, 0, 0, 95) if dark else (255, 255, 255, 130)
+        off = max(1, round(0.8 * px_scale))
+        draw.text((pos[0], pos[1] + off), text, fill=halo_col, font=font)
+    draw.text(pos, text, fill=fill, font=font)
+
+
+def _composite_icon_badge(target_img, icon_path, icon_char, icon_col, app_name,
+                          x: int, y: int, size: int, px_scale: float, *, small: bool = False):
+    if icon_path and os.path.exists(icon_path):
+        try:
+            icon_square = _popup_avatar_from_cache(icon_path, size)
+            target_img.alpha_composite(icon_square, (x, y))
+            return
+        except Exception:
+            pass
+    ib = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ib_draw = ImageDraw.Draw(ib)
+    pad2 = max(1, round((1 if small else 2) * px_scale))
+    if small:
+        ib_draw.rounded_rectangle(
+            [pad2, pad2, size - pad2, size - pad2],
+            radius=max(2, round(4 * px_scale)),
+            fill=icon_col,
+        )
+    else:
+        ib_draw.ellipse([pad2, pad2, size - pad2, size - pad2], fill=icon_col)
+    ch_ = icon_char if icon_char else (app_name[0] if app_name else "?")
+    if small:
+        fs2 = max(1, round((9 if len(ch_) > 1 else 10.5) * px_scale))
+    else:
+        fs2 = max(1, round((16 if len(ch_) > 1 else 22) * px_scale))
+    _draw_avatar_glyph(ib_draw, size // 2, size // 2, ch_, fs2, app_name)
+    target_img.alpha_composite(ib, (x, y))
+
+
 def _render_native_card_layers(app_name, message, style, rounded, icon_char,
                                icon_path, icon_color=None, scale=1.0, size_scale=1.0,
-                               time_text=None, skip_shadow=False):
+                               time_text=None, skip_shadow=False,
+                               template="macos", translucent=False,
+                               blur_opacity=50, gpu_blur=False,
+                               dark_glass_override=None,
+                               backdrop_image=None, backdrop_pad=0,
+                               hover_state="none"):
     """Render separated (card_img, shadow_img) layers for Win32 click-through.
 
-    - card_img (round(440*total_scale) x round(96*total_scale) RGBA): clickable card
-      only; outside rounded corners has strictly alpha=0 (BOX-downsampled outer alpha
-      avoids LANCZOS ringing), so Windows natively passes cross-process clicks
-      through corner cutouts.
-    - shadow_img (full padded canvas RGBA): soft Gaussian shadow only, rendered
-      on a WS_EX_TRANSPARENT HWND directly beneath the card HWND so the entire
-      shadow halo is 100% OS-level cross-process click-through.
-    - scale: display DPI scale (>= 1.0).
-    - size_scale: user size multiplier clamped to [0.75, 1.35].
+    Supports 2 refined templates ('macos', 'win11'), unified Light/Dark theme
+    resolution ('auto'/'light'/'dark'), real-time GPU frosted blur composition
+    (semi-transparent tint + 100% opaque foreground icons/text), adaptive dark/light
+    backdrop text contrast, and hover-aware independent close ('x') buttons.
     """
-    from PIL import ImageFilter
+    from PIL import ImageChops, ImageFilter
+    from popup_glass import (
+        get_frost_params,
+        normalize_popup_template,
+        render_frosted_fallback_surface,
+        resolve_effective_theme,
+    )
     from popup_stack_layout import clamp_popup_scale
+
+    tmpl = normalize_popup_template(template)
+    eff_theme = resolve_effective_theme(style)
+    use_glass = bool(translucent)
+    is_dark = (
+        bool(dark_glass_override)
+        if (use_glass and dark_glass_override is not None)
+        else (eff_theme == "dark")
+    )
 
     dpi_scale = max(1.0, float(scale or 1.0))
     user_scale = clamp_popup_scale(size_scale, default=1.0)
     render_scale = dpi_scale * user_scale
-    card_w = max(1, round(_NATIVE_CARD_W * render_scale))
-    card_h = max(1, round(_NATIVE_CARD_H * render_scale))
-    pad_l = max(1, round(_NATIVE_PAD[0] * render_scale))
-    pad_r = max(1, round(_NATIVE_PAD[1] * render_scale))
-    pad_t = max(1, round(_NATIVE_PAD[2] * render_scale))
-    pad_b = max(1, round(_NATIVE_PAD[3] * render_scale))
+
+    metrics = get_template_metrics(tmpl, rounded=rounded)
+    card_w = max(1, round(metrics["w"] * render_scale))
+    card_h = max(1, round(metrics["h"] * render_scale))
+    pad_l = max(1, round(metrics["pad"][0] * render_scale))
+    pad_r = max(1, round(metrics["pad"][1] * render_scale))
+    pad_t = max(1, round(metrics["pad"][2] * render_scale))
+    pad_b = max(1, round(metrics["pad"][3] * render_scale))
     win_w = card_w + pad_l + pad_r
     win_h = card_h + pad_t + pad_b
 
@@ -425,102 +667,228 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
     W, H = win_w * S, win_h * S
     cw, ch = card_w * S, card_h * S
     cx, cy = pad_l * S, pad_t * S
-    cr = round(_NATIVE_CR * render_scale * S)
-    blur = _NATIVE_BLUR * render_scale * S
-    offset = round(_NATIVE_OFFSET_Y * render_scale * S)
+    cr_dip = metrics["cr"]
+    cr_final = cr_dip * render_scale
+    cr = round(cr_final * S)
+    blur = metrics["blur"] * render_scale * S
+    offset = round(metrics["offset_y"] * render_scale * S)
+    peak = metrics["peak"]
 
     icon_hex = (icon_color if isinstance(icon_color, str) and
                 re.fullmatch(r"#[0-9a-fA-F]{6}", icon_color)
                 else APP_COLORS.get(app_name, DEFAULT_APP_COLOR))
     icon_col = _rgb(icon_hex)
 
-    if style == "dark":
-        cf, tf, sf, tif = ((30,30,30,255),(255,255,255,255),
-                           (180,180,185,255),(152,152,157,255))
-    else:
-        cf, tf, sf, tif = ((252,251,249,255),(29,29,31,255),
-                           (122,122,122,255),(152,152,157,255))
-
-    # ---- 阴影层：全画布 mask -> GaussianBlur -> 镂空卡片内部 ----
+    # ---- Shadow layer ----
     if skip_shadow:
         shadow_img = None
     else:
         mask = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(mask).rounded_rectangle(
-            [cx, cy + offset, cx + cw - 1, cy + offset + ch - 1],
-            radius=cr if rounded else 0, fill=255)
+        if cr > 0:
+            ImageDraw.Draw(mask).rounded_rectangle(
+                [cx, cy + offset, cx + cw - 1, cy + offset + ch - 1],
+                radius=cr, fill=255)
+        else:
+            ImageDraw.Draw(mask).rectangle(
+                [cx, cy + offset, cx + cw - 1, cy + offset + ch - 1],
+                fill=255)
         blurred = mask.filter(ImageFilter.GaussianBlur(blur))
-        shadow_alpha = blurred.point(lambda v: int(v * _NATIVE_PEAK / 255.0))
-        # Inset 1 final px so the 1px anti-aliased card border blends seamlessly
-        # over the shadow at rest while fade-out stays clean inside the card.
+        shadow_alpha = blurred.point(lambda v: int(v * peak / 255.0))
         inset = S
-        ImageDraw.Draw(shadow_alpha).rounded_rectangle(
-            [cx + inset, cy + inset, cx + cw - 1 - inset, cy + ch - 1 - inset],
-            radius=max(0, cr - inset) if rounded else 0, fill=0)
+        if cr > 0:
+            ImageDraw.Draw(shadow_alpha).rounded_rectangle(
+                [cx + inset, cy + inset, cx + cw - 1 - inset, cy + ch - 1 - inset],
+                radius=max(0, cr - inset), fill=0)
+        else:
+            ImageDraw.Draw(shadow_alpha).rectangle(
+                [cx + inset, cy + inset, cx + cw - 1 - inset, cy + ch - 1 - inset],
+                fill=0)
         shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         shadow.putalpha(shadow_alpha)
         shadow_img = shadow.resize((win_w, win_h), Image.Resampling.LANCZOS)
 
-    # ---- 卡片层（仅实体卡片，无外围阴影边距） ----
-    card_4x = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-    ImageDraw.Draw(card_4x).rounded_rectangle(
-        [0, 0, cw - 1, ch - 1],
-        radius=cr if rounded else 0, fill=cf)
+    # ---- Card surface (GPU translucent tint OR CPU frosted fallback OR solid card) ----
+    if use_glass:
+        frost = get_frost_params(blur_opacity, dpi_scale=render_scale)
+        if gpu_blur:
+            tint_rgb = (26, 28, 34) if is_dark else (246, 248, 252)
+            base_surface = Image.new("RGBA", (card_w, card_h), (*tint_rgb, int(frost["tint_alpha"])))
+        else:
+            base_surface = render_frosted_fallback_surface(
+                backdrop_image,
+                card_w,
+                card_h,
+                backdrop_pad,
+                dark_glass=is_dark,
+                opacity_pct=blur_opacity,
+                dpi_scale=render_scale,
+            )
+    else:
+        if tmpl == "win11":
+            cf = (44, 44, 46, 255) if is_dark else (244, 246, 250, 255)
+        else:
+            cf = (30, 30, 30, 255) if is_dark else (252, 251, 249, 255)
+        base_surface = Image.new("RGBA", (card_w, card_h), cf)
 
     # Exact outer silhouette mask (BOX downsample has zero Lanczos ringing,
     # guaranteeing alpha == 0 outside rounded corners for OS click-through).
     card_mask_4x = Image.new("L", (cw, ch), 0)
-    ImageDraw.Draw(card_mask_4x).rounded_rectangle(
-        [0, 0, cw - 1, ch - 1],
-        radius=cr if rounded else 0, fill=255)
+    if cr > 0:
+        ImageDraw.Draw(card_mask_4x).rounded_rectangle(
+            [0, 0, cw - 1, ch - 1], radius=cr, fill=255)
+    else:
+        ImageDraw.Draw(card_mask_4x).rectangle(
+            [0, 0, cw - 1, ch - 1], fill=255)
 
-    draw = ImageDraw.Draw(card_4x)
-
-    # ---- Phase 1B 布局（按 DPI 与用户缩放的卡片内坐标） ----
+    # Foreground overlay rendered at S-times supersampling for razor-sharp typography/borders/icons
+    fg_4x = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(fg_4x)
     px_scale = render_scale * S
-    ico_size = max(1, round(_NATIVE_ICON_SIZE * px_scale))
-    icx = round(_NATIVE_ICON_X * px_scale) + ico_size // 2    # 图标中心
-    icy = round(_NATIVE_ICON_Y * px_scale) + ico_size // 2
-    tx = round(_NATIVE_TEXT_X * px_scale)
-    title_y = round(_NATIVE_TITLE_Y * px_scale)
-    body_y = round(_NATIVE_BODY_Y * px_scale)
-    time_x_right = cw - round(_NATIVE_RIGHT_PAD * px_scale)
-
-    if icon_path and os.path.exists(icon_path):
-        try:
-            # 保持原图比例与 mask，不强制圆形
-            icon_square = _popup_avatar_from_cache(icon_path, ico_size)
-            card_4x.alpha_composite(icon_square,
-                                    (icx - ico_size // 2, icy - ico_size // 2))
-        except Exception:
-            icon_path = None
-
-    if not icon_path:
-        # fallback：彩色圆形 + 首字（48 DIP 框，2 DIP 内边距）
-        ib = Image.new("RGBA", (ico_size, ico_size), (0, 0, 0, 0))
-        ib_draw = ImageDraw.Draw(ib)
-        pad2 = max(1, round(2 * px_scale))
-        ib_draw.ellipse([pad2, pad2, ico_size - pad2, ico_size - pad2], fill=icon_col)
-        ch_ = icon_char if icon_char else (app_name[0] if app_name else "?")
-        fs2 = max(1, round((16 if len(ch_) > 1 else 22) * px_scale))
-        _draw_avatar_glyph(ib_draw, ico_size // 2, ico_size // 2, ch_, fs2, app_name)
-        card_4x.paste(ib, (icx - ico_size // 2, icy - ico_size // 2), ib)
-
-    # ---- 文字（正式字体）：标题/正文左对齐 @tx，时间右对齐弱化 ----
-    fn = _font(max(1, round(17 * px_scale)), bold=True)
-    fm = _font(max(1, round(13 * px_scale)))
-    ft = _font(max(1, round(11 * px_scale)))
-    draw.text((tx, title_y), app_name, fill=tf, font=fn)
-    draw.text((tx, body_y), message or "可能有新消息！", fill=sf, font=fm)
     ts = _time.strftime("%H:%M", _time.localtime()) if time_text is None else str(time_text)
-    if ts:
-        tb = draw.textbbox((0, 0), ts, font=ft)
-        draw.text((time_x_right - (tb[2] - tb[0]), title_y),
-                  ts, fill=tif, font=ft)
+    msg_text = message or "可能有新消息！"
 
-    card_img = card_4x.resize((card_w, card_h), Image.Resampling.LANCZOS)
+    # Crisp 1px surface border
+    if tmpl == "win11":
+        border_col = (255, 255, 255, 42 if use_glass else 28) if is_dark else (0, 0, 0, 26)
+        border_w = max(S, round(1.0 * px_scale))
+        if cr > 0:
+            draw.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=cr, outline=border_col, width=border_w)
+        else:
+            draw.rectangle([0, 0, cw - 1, ch - 1], outline=border_col, width=border_w)
+    elif use_glass:
+        border_col = (255, 255, 255, 46) if is_dark else (0, 0, 0, 22)
+        border_w = max(S, round(1.0 * px_scale))
+        if cr > 0:
+            draw.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=cr, outline=border_col, width=border_w)
+        else:
+            draw.rectangle([0, 0, cw - 1, ch - 1], outline=border_col, width=border_w)
+
+    # ---- Template-specific foreground layout ----
+    if tmpl == "win11":
+        # Windows 11 native Fluent 2 toast (364 x 94 DIP, 8 DIP corners, 16 DIP pad):
+        # Slightly enlarged 20x20 header icon + bold 14.5 DIP app name + lighter regular gray message.
+        app_fg = (255, 255, 255, 255) if is_dark else (22, 22, 26, 255)
+        body_fg = (220, 222, 228, 255) if (is_dark and use_glass) else ((192, 192, 198, 255) if is_dark else ((82, 84, 92, 255) if use_glass else (104, 104, 112, 255)))
+        time_fg = (194, 196, 204, 255) if (is_dark and use_glass) else ((152, 152, 160, 255) if is_dark else ((98, 100, 108, 255) if use_glass else (122, 122, 130, 255)))
+
+        ico_sz = max(1, round(20 * px_scale))
+        ix = round(16 * px_scale)
+        iy = round(15 * px_scale)
+        _composite_icon_badge(fg_4x, icon_path, icon_char, icon_col, app_name,
+                              ix, iy, ico_sz, px_scale, small=True)
+
+        f_app = _font(max(1, round(14.5 * px_scale)), bold=True)
+        f_time = _font(max(1, round(11.5 * px_scale)))
+        f_body = _font(max(1, round(13.5 * px_scale)), bold=False)
+
+        # Close button top-right (328..356, 10..36 DIP)
+        bx1, by1, bx2, by2 = [round(v * px_scale) for v in metrics["close_dip"]]
+        if hover_state == "close":
+            btn_bg = (255, 255, 255, 32) if is_dark else (0, 0, 0, 18)
+            draw.rounded_rectangle([bx1, by1, bx2, by2], radius=round(4 * px_scale), fill=btn_bg)
+            x_col = (255, 255, 255, 255) if is_dark else (20, 20, 22, 255)
+        else:
+            x_col = (205, 207, 214, 240) if is_dark else (92, 92, 98, 235)
+        _draw_crisp_x(
+            draw,
+            (bx1 + bx2) * 0.5,
+            (by1 + by2) * 0.5,
+            4.5 * px_scale,
+            x_col,
+            max(S, round(1.35 * px_scale)),
+        )
+
+        # Timestamp left of close button
+        right_limit = bx1 - round(10 * px_scale)
+        if ts:
+            tbb = draw.textbbox((0, 0), ts, font=f_time)
+            tw = tbb[2] - tbb[0]
+            tx_pos = right_limit - tw
+            draw.text((tx_pos, round(17.5 * px_scale)), ts, fill=time_fg, font=f_time)
+            app_max_w = max(round(60 * px_scale), tx_pos - round(52 * px_scale))
+        else:
+            app_max_w = max(round(60 * px_scale), right_limit - round(52 * px_scale))
+
+        app_label = _truncate_text(draw, app_name, f_app, app_max_w)
+        draw.text((round(44 * px_scale), round(15 * px_scale)), app_label, fill=app_fg, font=f_app)
+
+        body_max_w = cw - round(32 * px_scale)
+        body_label = _truncate_text(draw, msg_text, f_body, body_max_w)
+        draw.text((round(16 * px_scale), round(50 * px_scale)), body_label, fill=body_fg, font=f_body)
+
+    else:
+        # macOS rounded banner (440 x 96 DIP, 22 DIP corners, hover circular 'x' on top-left)
+        tf = (255, 255, 255, 255) if is_dark else (24, 24, 28, 255)
+        sf = (224, 226, 234, 255) if (is_dark and use_glass) else ((180, 180, 185, 255) if is_dark else ((82, 84, 92, 255) if use_glass else (122, 122, 122, 255)))
+        tif = (196, 198, 206, 255) if (is_dark and use_glass) else ((152, 152, 157, 255) if is_dark else ((98, 100, 108, 255) if use_glass else (152, 152, 157, 255)))
+
+        ico_size = max(1, round(_NATIVE_ICON_SIZE * px_scale))
+        ix = round(_NATIVE_ICON_X * px_scale)
+        iy = round(_NATIVE_ICON_Y * px_scale)
+        _composite_icon_badge(fg_4x, icon_path, icon_char, icon_col, app_name,
+                              ix, iy, ico_size, px_scale, small=False)
+
+        tx = round(_NATIVE_TEXT_X * px_scale)
+        title_y = round(_NATIVE_TITLE_Y * px_scale)
+        body_y = round(_NATIVE_BODY_Y * px_scale)
+        time_x_right = cw - round(_NATIVE_RIGHT_PAD * px_scale)
+
+        fn = _font(max(1, round(17 * px_scale)), bold=True)
+        fm = _font(max(1, round(13 * px_scale)))
+        ft = _font(max(1, round(11 * px_scale)))
+
+        if ts:
+            tb = draw.textbbox((0, 0), ts, font=ft)
+            ts_x = time_x_right - (tb[2] - tb[0])
+            draw.text((ts_x, title_y), ts, fill=tif, font=ft)
+            title_max_w = max(round(100 * px_scale), ts_x - tx - round(10 * px_scale))
+        else:
+            title_max_w = cw - tx - round(_NATIVE_RIGHT_PAD * px_scale)
+
+        title_label = _truncate_text(draw, app_name, fn, title_max_w)
+        body_label = _truncate_text(draw, msg_text, fm, cw - tx - round(_NATIVE_RIGHT_PAD * px_scale))
+        draw.text((tx, title_y), title_label, fill=tf, font=fn)
+        draw.text((tx, body_y), body_label, fill=sf, font=fm)
+
+        # Authentic macOS hover close pill: circular 'x' floating on top-left corner shoulder
+        if hover_state in ("card", "close"):
+            pill_cx = round(12 * px_scale)
+            pill_cy = round(12 * px_scale)
+            pill_r = round(9.5 * px_scale)
+            halo_r = pill_r + round(1.2 * px_scale)
+            draw.ellipse(
+                [pill_cx - halo_r, pill_cy - halo_r + round(0.8 * px_scale),
+                 pill_cx + halo_r, pill_cy + halo_r + round(0.8 * px_scale)],
+                fill=(0, 0, 0, 42),
+            )
+            if hover_state == "close":
+                p_bg = (82, 82, 88, 250) if is_dark else (228, 232, 238, 252)
+                p_ring = (255, 255, 255, 85) if is_dark else (0, 0, 0, 42)
+                p_x = (255, 255, 255, 255) if is_dark else (28, 28, 30, 255)
+            else:
+                p_bg = (62, 62, 68, 240) if is_dark else (246, 247, 249, 248)
+                p_ring = (255, 255, 255, 58) if is_dark else (0, 0, 0, 32)
+                p_x = (225, 225, 230, 255) if is_dark else (92, 92, 98, 255)
+            draw.ellipse(
+                [pill_cx - pill_r, pill_cy - pill_r, pill_cx + pill_r, pill_cy + pill_r],
+                fill=p_bg, outline=p_ring, width=max(S, round(1.0 * px_scale)),
+            )
+            _draw_crisp_x(draw, pill_cx, pill_cy, 3.6 * px_scale, p_x, max(S, round(1.4 * px_scale)))
+            ImageDraw.Draw(card_mask_4x).ellipse(
+                [pill_cx - halo_r, pill_cy - halo_r, pill_cx + halo_r, pill_cy + halo_r + round(1.0 * px_scale)],
+                fill=255,
+            )
+
+    fg_final = fg_4x.resize((card_w, card_h), Image.Resampling.LANCZOS)
+    card_img = Image.alpha_composite(base_surface, fg_final)
     card_alpha = card_mask_4x.resize((card_w, card_h), Image.Resampling.BOX)
-    card_img.putalpha(card_alpha)
+    if use_glass and gpu_blur:
+        # Preserve semi-transparent glass field alpha while clipping corners strictly to 0
+        # and keeping foreground icons/text/borders at full alpha=255.
+        final_alpha = ImageChops.multiply(card_img.getchannel("A"), card_alpha)
+        card_img.putalpha(final_alpha)
+    else:
+        card_img.putalpha(card_alpha)
     return card_img, shadow_img
 
 

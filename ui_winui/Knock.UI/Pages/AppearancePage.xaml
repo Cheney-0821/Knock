@@ -25,6 +25,81 @@
             </Grid>
 
             <StackPanel Spacing="4">
+                <TextBlock x:Name="StyleSectionHeader" Text="样式与质感" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <controls:LocalSettingsCard x:Name="PopupTemplateCard" HeaderIconGlyph="&#xE771;" Header="弹窗样式"
+                                            Description="选择通知卡片的外观风格（深浅配色跟随关于页的外观主题）">
+                    <ComboBox x:Name="PopupTemplateCombo" MinWidth="154"
+                              AutomationProperties.Name="弹窗外观样式"
+                              SelectionChanged="PopupTemplateCombo_SelectionChanged">
+                        <ComboBoxItem x:Name="TemplateMacOsItem" Content="macOS 风格" />
+                        <ComboBoxItem x:Name="TemplateWin11Item" Content="Windows 11 原生" />
+                    </ComboBox>
+                </controls:LocalSettingsCard>
+
+                <Expander x:Name="GlassExpander"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          IsExpanded="True"
+                          Padding="16,12">
+                    <Expander.Header>
+                        <Grid ColumnSpacing="16" Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Grid.Column="0"
+                                      Glyph="&#xE790;"
+                                      FontSize="18"
+                                      Width="24"
+                                      VerticalAlignment="Center"
+                                      Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock x:Name="TranslucentHeaderText" Text="透明磨砂效果" />
+                                <TextBlock x:Name="TranslucentDescText"
+                                           FontSize="12"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Text="所有样式共用，开启后实时模糊弹窗背后的桌面画面" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="2"
+                                          MinWidth="0"
+                                          x:Name="TranslucentToggle"
+                                          Toggled="TranslucentToggle_Toggled"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="透明磨砂效果开关" />
+                        </Grid>
+                    </Expander.Header>
+                    <Expander.Content>
+                        <StackPanel x:Name="GlassOptionsPanel" Spacing="12" Padding="40,4,8,4">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock x:Name="BlurLevelHeaderText" Text="磨砂程度" />
+                                    <TextBlock x:Name="BlurLevelDescText"
+                                               FontSize="12"
+                                               Style="{StaticResource MutedTextStyle}"
+                                               Text="调节透明磨砂的通透感与柔和度" />
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          x:Name="BlurOpacityCombo"
+                                          MinWidth="154"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="磨砂程度"
+                                          SelectionChanged="BlurOpacityCombo_SelectionChanged">
+                                    <ComboBoxItem x:Name="BlurLevelLightItem" Content="通透" />
+                                    <ComboBoxItem x:Name="BlurLevelBalancedItem" Content="适中" />
+                                    <ComboBoxItem x:Name="BlurLevelSoftItem" Content="柔和" />
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+                    </Expander.Content>
+                </Expander>
+            </StackPanel>
+
+            <StackPanel Spacing="4">
                 <TextBlock x:Name="PositionSectionHeader" Text="位置与大小" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
                 <controls:LocalSettingsCard x:Name="PositionCard" HeaderIconGlyph="&#xE7F4;" Header="弹出位置与大小"
                                             Description="选择通知显示位置，或点「自定义…」在桌面直接拖动和缩放">

@@ -60,10 +60,16 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         }
     }
 
-    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_initializing || ThemeCombo is null) return;
+        if (_initializing || ThemeCombo is null || ThemeCombo.SelectedIndex < 0) return;
         _state.ThemeSelection = ThemeCombo.SelectedIndex;
+        string bannerStyle = ThemeCombo.SelectedIndex switch
+        {
+            1 => "light",
+            2 => "dark",
+            _ => "auto"
+        };
         ElementTheme theme = ThemeCombo.SelectedIndex switch
         {
             1 => ElementTheme.Light,
@@ -71,6 +77,16 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
             _ => ElementTheme.Default
         };
         MainWindow.CurrentWindow?.SetAppTheme(theme);
+        if (MainWindow.CurrentWindow is not null)
+        {
+            await MainWindow.CurrentWindow.RunCommandAsync("patch_settings", new
+            {
+                values = new System.Collections.Generic.Dictionary<string, object>
+                {
+                    ["banner_style"] = bannerStyle
+                }
+            });
+        }
     }
 
     private static int LanguageIndex(string pref) => pref switch

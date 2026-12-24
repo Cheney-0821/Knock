@@ -12,6 +12,8 @@ namespace Knock.UI.Pages;
 
 public sealed partial class AppearancePage : Page, IBackendRefreshable
 {
+    private static readonly string[] TemplateValues = ["macos", "win11"];
+    private static readonly int[] BlurOpacityValues = [20, 50, 80];
     private static readonly string[] PositionValues = ["左上", "顶部", "右上", "左下", "底部", "右下", "自定义"];
     private static readonly string[] StackModeValues = ["stack", "list"];
     private static readonly string[] AnimationValues = ["slide", "fade", "pop"];
@@ -37,6 +39,19 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
     {
         _initializing = true;
         ApplyLocalization();
+
+        int tmplIdx = Array.IndexOf(TemplateValues, _state.PopupTemplate);
+        if (tmplIdx < 0) tmplIdx = 0;
+        PopupTemplateCombo.SelectedIndex = -1;
+        PopupTemplateCombo.SelectedIndex = tmplIdx;
+
+        TranslucentToggle.IsOn = _state.PopupTranslucent;
+        GlassExpander.IsExpanded = _state.PopupTranslucent;
+        int blurIdx = Array.IndexOf(BlurOpacityValues, _state.PopupBlurOpacity);
+        if (blurIdx < 0) blurIdx = 1; // 50 (适中)
+        BlurOpacityCombo.SelectedIndex = -1;
+        BlurOpacityCombo.SelectedIndex = blurIdx;
+        RefreshGlassAvailability();
 
         int posIdx = Array.IndexOf(PositionValues, _state.Position);
         if (posIdx < 0) posIdx = 2; // 右上
@@ -76,6 +91,23 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
         PageTitleText.Text = Loc.T("appearance.title");
         PageSubtitleText.Text = Loc.T("appearance.subtitle");
         PreviewPopupsButtonText.Text = Loc.T("appearance.preview_btn");
+
+        StyleSectionHeader.Text = Loc.T("appearance.style_section_header");
+        PopupTemplateCard.Header = Loc.T("appearance.template_header");
+        PopupTemplateCard.Description = Loc.T("appearance.template_desc");
+        TemplateMacOsItem.Content = Loc.T("appearance.template_macos");
+        TemplateWin11Item.Content = Loc.T("appearance.template_win11");
+
+        TranslucentHeaderText.Text = Loc.T("appearance.translucent_header");
+        TranslucentDescText.Text = Loc.T("appearance.translucent_desc");
+        TranslucentToggle.OnContent = Loc.T("common.on");
+        TranslucentToggle.OffContent = Loc.T("common.off");
+        BlurLevelHeaderText.Text = Loc.T("appearance.blur_level_header");
+        BlurLevelDescText.Text = Loc.T("appearance.blur_level_desc");
+        BlurLevelLightItem.Content = Loc.T("appearance.blur_level_light");
+        BlurLevelBalancedItem.Content = Loc.T("appearance.blur_level_balanced");
+        BlurLevelSoftItem.Content = Loc.T("appearance.blur_level_soft");
+
         PositionSectionHeader.Text = Loc.T("appearance.pos_section_header");
         PositionCard.Header = Loc.T("appearance.pos_header");
         PosTopLeftItem.Content = Loc.T("appearance.pos_top_left");
@@ -135,6 +167,13 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
         PositionCard.Description = Loc.F("appearance.pos_summary_fmt", label, pct);
     }
 
+    private void RefreshGlassAvailability()
+    {
+        bool enabled = TranslucentToggle.IsOn;
+        GlassOptionsPanel.IsHitTestVisible = enabled;
+        BlurOpacityCombo.IsEnabled = enabled;
+    }
+
     private void RefreshDurationAvailability()
     {
         DurationSlider.IsEnabled = !PinToggle.IsOn;
@@ -146,6 +185,28 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
     private Task<bool> SaveAsync(string key, object value) =>
         MainWindow.CurrentWindow!.RunCommandAsync("patch_settings",
             new { values = new Dictionary<string, object> { [key] = value } });
+
+    private async void PopupTemplateCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || PopupTemplateCombo is null || PopupTemplateCombo.SelectedIndex < 0) return;
+        string chosen = TemplateValues[Math.Clamp(PopupTemplateCombo.SelectedIndex, 0, TemplateValues.Length - 1)];
+        await SaveAsync("popup_template", chosen);
+    }
+
+    private async void TranslucentToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || TranslucentToggle is null) return;
+        GlassExpander.IsExpanded = TranslucentToggle.IsOn;
+        RefreshGlassAvailability();
+        await SaveAsync("popup_translucent", TranslucentToggle.IsOn);
+    }
+
+    private async void BlurOpacityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || BlurOpacityCombo is null || BlurOpacityCombo.SelectedIndex < 0) return;
+        int chosen = BlurOpacityValues[Math.Clamp(BlurOpacityCombo.SelectedIndex, 0, BlurOpacityValues.Length - 1)];
+        await SaveAsync("popup_blur_opacity", chosen);
+    }
 
     private async void PositionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

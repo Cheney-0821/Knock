@@ -47,9 +47,13 @@ WS_EX_NOACTIVATE        = 0x08000000
 WM_NCCREATE             = 0x0081
 WM_DESTROY              = 0x0002
 WM_TIMER                = 0x0113
+WM_MOUSEMOVE            = 0x0200
 WM_LBUTTONUP            = 0x0202
+WM_MOUSELEAVE           = 0x02A3
 WM_QUIT                 = 0x0012
 WM_NCHITTEST            = 0x0084
+
+TME_LEAVE               = 0x00000002
 
 HTCLIENT                = 1
 HTTRANSPARENT           = -1
@@ -103,6 +107,7 @@ SWP_NOACTIVATE          = 0x0010
 WM_SETCURSOR            = 0x0020
 
 IDC_ARROW               = 32512
+IDC_HAND                = 32649
 
 CLASS_NAME              = "KnockNativePopupClass"
 
@@ -228,6 +233,15 @@ class BLENDFUNCTION(ctypes.Structure):
     ]
 
 
+class TRACKMOUSEEVENT(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", DWORD),
+        ("dwFlags", DWORD),
+        ("hwndTrack", HWND),
+        ("dwHoverTime", DWORD),
+    ]
+
+
 # ============================================================================
 # Win32 API 声明
 # ============================================================================
@@ -326,6 +340,9 @@ user32.LoadCursorW.argtypes = [HINSTANCE, LPVOID]
 user32.SetCursor.restype = HCURSOR
 user32.SetCursor.argtypes = [HCURSOR]
 
+user32.TrackMouseEvent.restype = BOOL
+user32.TrackMouseEvent.argtypes = [ctypes.POINTER(TRACKMOUSEEVENT)]
+
 user32.UpdateLayeredWindow.restype = BOOL
 user32.UpdateLayeredWindow.argtypes = [
     HWND, HDC,
@@ -366,6 +383,8 @@ kernel32.GetModuleHandleW.argtypes = [LPVOID]
 # ============================================================================
 _arrow_cursor = user32.LoadCursorW(
     None, ctypes.cast(ctypes.c_void_p(IDC_ARROW), LPVOID))
+_hand_cursor = user32.LoadCursorW(
+    None, ctypes.cast(ctypes.c_void_p(IDC_HAND), LPVOID))
 
 
 # ============================================================================
@@ -620,6 +639,9 @@ class NativePopupBackend:
         self._startup_lock = threading.Lock()  # 并发首次 show 只启动一个线程
         self._windows = {}                     # hwnd -> item dict
         self._stack = []                       # active HWNDs, oldest -> newest
+        self._hwnd_lock = threading.Lock()
+        self._active_hwnds = set()             # all live popup + blur + shadow HWNDs (thread-safe)
+        self._gpu_blur = None                  # GpuBlurHost owned by native-popup STA thread
         self._waiting = collections.deque(maxlen=MAX_PENDING_POPUPS)
         self._placement = None                # (work rect, effective DPI scale)
         self._wndproc = WNDPROC_TYPE(self._wndproc_impl)   # 强引用，防 GC
@@ -636,10 +658,25 @@ class NativePopupBackend:
 
     # ---------------- 公共 API ----------------
 
+    def get_active_hwnds(self):
+        """Thread-safe snapshot of all live Knock popup, blur & shadow HWNDs for capture exclusion."""
+        with self._hwnd_lock:
+            return tuple(self._active_hwnds)
+
+    def has_gpu_blur(self):
+        """Ensure native STA thread is running and report whether GPU Composition blur is ready."""
+        try:
+            self._ensure_thread()
+            return bool(self._gpu_blur and self._gpu_blur.available)
+        except Exception:
+            return False
+
     def show(self, image, duration_ms, position="右上", card_rect=None,
              on_click=None, on_status=None, shadow_image=None,
              custom_anchor=None, stack_mode="stack",
-             enter_animation="slide", slide_direction="auto"):
+             enter_animation="slide", slide_direction="auto",
+             close_rect=None, render_hover=None, hover_shows_close=False,
+             gpu_blur_spec=None, adaptive_contrast=None):
         """
         从任意线程调用。
         - 双层穿透模式（shadow_image 不为 None）：image 为仅卡片 RGBA 图（440x96），
@@ -683,6 +720,15 @@ class NativePopupBackend:
             "slide_direction": slide_direction if slide_direction in ("auto", "top", "bottom", "left", "right") else "auto",
             "on_click": on_click,
             "on_status": on_status,
+            "close_rect": close_rect,
+            "render_hover": render_hover,
+            "hover_shows_close": bool(hover_shows_close),
+            "hover_state": "none",
+            "tracking_leave": False,
+            "hover_surfaces": {},
+            "gpu_blur_spec": gpu_blur_spec,
+            "blur_surface": None,
+            "adaptive_contrast": adaptive_contrast,
             "hdc": None, "hbmp": None, "old": None, "bits": None,
             "shadow_hwnd": None,
             "shadow_hdc": None, "shadow_hbmp": None,
@@ -775,6 +821,12 @@ class NativePopupBackend:
             self._ready.set()
             return
         self._class_atom = atom
+        try:
+            import popup_gpu_blur
+            self._gpu_blur = popup_gpu_blur.GpuBlurHost()
+            self._gpu_blur.ensure_initialized()
+        except Exception:
+            self._gpu_blur = None
         self._ready.set()
 
         msg = MSG()
@@ -792,9 +844,15 @@ class NativePopupBackend:
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
 
-        # 线程退出前清理剩余窗口
+        # 线程退出前清理剩余窗口与 GPU Composition 资源
         for hwnd in list(self._windows):
             user32.DestroyWindow(hwnd)
+        if self._gpu_blur is not None:
+            try:
+                self._gpu_blur.shutdown()
+            except Exception:
+                pass
+            self._gpu_blur = None
 
     # ---------------- WNDPROC ----------------
 
@@ -859,14 +917,58 @@ class NativePopupBackend:
                 lparam,
             )
         if msg == WM_SETCURSOR:
-            # 兜底：始终保持标准箭头（hCursor 之外的第二道保险）
-            user32.SetCursor(_arrow_cursor)
+            item = self._windows.get(hwnd)
+            if item and item.get("hover_state") == "close":
+                user32.SetCursor(_hand_cursor)
+            else:
+                user32.SetCursor(_arrow_cursor)
             return 1                      # TRUE：已处理
+        if msg == WM_MOUSEMOVE:
+            item = self._windows.get(hwnd)
+            if item and item.get("slide_complete") and item.get("fade_started_at") is None:
+                if not item.get("tracking_leave"):
+                    tme = TRACKMOUSEEVENT(
+                        cbSize=ctypes.sizeof(TRACKMOUSEEVENT),
+                        dwFlags=TME_LEAVE,
+                        hwndTrack=hwnd,
+                        dwHoverTime=0,
+                    )
+                    if user32.TrackMouseEvent(ctypes.byref(tme)):
+                        item["tracking_leave"] = True
+                lx = ctypes.c_short(lparam & 0xFFFF).value
+                ly = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+                if item.get("shadow_image") is None:
+                    cr_x, cr_y = item.get("card_rect", (0, 0, 1, 1))[:2]
+                    lx -= cr_x
+                    ly -= cr_y
+                in_close = self._point_in_close_rect(item, lx, ly)
+                next_state = "close" if in_close else ("card" if item.get("hover_shows_close") else "none")
+                if next_state != item.get("hover_state", "none"):
+                    self._apply_hover_state(hwnd, item, next_state)
+            return 0
+        if msg == WM_MOUSELEAVE:
+            item = self._windows.get(hwnd)
+            if item:
+                item["tracking_leave"] = False
+                if item.get("fade_started_at") is None and item.get("hover_state", "none") != "none":
+                    self._apply_hover_state(hwnd, item, "none")
+            return 0
         if msg == WM_LBUTTONUP:
-            # 非阻塞点击路径：复制回调 → 投递 click worker → 独立淡出当前项。
-            # 不在 WNDPROC 内执行业务逻辑（窗口搜索/激活会阻塞 message pump）。
+            # 非阻塞点击路径：点关闭按钮仅淡出不激活软件；点卡片本体投递 click worker 并淡出。
             print("[click] CLICK_WM_RECEIVED")
             item = self._windows.get(hwnd)
+            lx = ctypes.c_short(lparam & 0xFFFF).value
+            ly = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+            if item and item.get("shadow_image") is None:
+                cr_x, cr_y = item.get("card_rect", (0, 0, 1, 1))[:2]
+                lx -= cr_x
+                ly -= cr_y
+            clicked_close = bool(item and self._point_in_close_rect(item, lx, ly))
+            if clicked_close:
+                if item is not None:
+                    item["on_click"] = None
+                self._start_fade(hwnd)
+                return 0
             click_fn = item.get("on_click") if item else None
             if click_fn is not None:
                 item["on_click"] = None  # prevent duplicate click callbacks
@@ -935,36 +1037,54 @@ class NativePopupBackend:
         return int(canvas_x), int(canvas_y)
 
     def _move_window(self, hwnd, x, y):
-        """Move an existing popup (card + paired shadow) atomically without activation."""
+        """Move popup stack (card + optional GPU blur + shadow) atomically without activation."""
         item = self._windows.get(hwnd)
         ix, iy = int(x), int(y)
         shadow_hwnd = item.get("shadow_hwnd") if item else None
-        if shadow_hwnd:
+        blur_surf = item.get("blur_surface") if item else None
+        blur_hwnd = blur_surf.hwnd if blur_surf and blur_surf.hwnd else None
+        if shadow_hwnd or blur_hwnd:
             card_x, card_y = self._card_origin(item, ix, iy)
-            hdwp = user32.BeginDeferWindowPos(2)
+            count = 1 + (1 if blur_hwnd else 0) + (1 if shadow_hwnd else 0)
+            hdwp = user32.BeginDeferWindowPos(count)
             moved = False
             if hdwp:
                 hdwp = user32.DeferWindowPos(
                     hdwp, hwnd, None, card_x, card_y, 0, 0,
                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                 )
-            if hdwp:
+            prev_hwnd = hwnd
+            if hdwp and blur_hwnd:
                 hdwp = user32.DeferWindowPos(
-                    hdwp, shadow_hwnd, hwnd, ix, iy, 0, 0,
+                    hdwp, blur_hwnd, prev_hwnd, card_x, card_y, 0, 0,
+                    SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+                prev_hwnd = blur_hwnd
+            if hdwp and shadow_hwnd:
+                hdwp = user32.DeferWindowPos(
+                    hdwp, shadow_hwnd, prev_hwnd, ix, iy, 0, 0,
                     SWP_NOSIZE | SWP_NOACTIVATE,
                 )
             if hdwp:
                 moved = bool(user32.EndDeferWindowPos(hdwp))
             if not moved:
-                ok1 = user32.SetWindowPos(
+                ok_all = bool(user32.SetWindowPos(
                     hwnd, None, card_x, card_y, 0, 0,
                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                )
-                ok2 = user32.SetWindowPos(
-                    shadow_hwnd, hwnd, ix, iy, 0, 0,
-                    SWP_NOSIZE | SWP_NOACTIVATE,
-                )
-                moved = bool(ok1 and ok2)
+                ))
+                prev_hwnd = hwnd
+                if blur_hwnd:
+                    ok_all = bool(user32.SetWindowPos(
+                        blur_hwnd, prev_hwnd, card_x, card_y, 0, 0,
+                        SWP_NOSIZE | SWP_NOACTIVATE,
+                    )) and ok_all
+                    prev_hwnd = blur_hwnd
+                if shadow_hwnd:
+                    ok_all = bool(user32.SetWindowPos(
+                        shadow_hwnd, prev_hwnd, ix, iy, 0, 0,
+                        SWP_NOSIZE | SWP_NOACTIVATE,
+                    )) and ok_all
+                moved = ok_all
             if not moved:
                 print(
                     f"[popup_native] MoveWindow(paired) FAILED "
@@ -1026,9 +1146,22 @@ class NativePopupBackend:
         if item.get("enter_animation") in ("fade", "pop") or item.get("fade_with_slide"):
             item["current_x"] = item["final_x"]
             item["current_y"] = item["final_y"]
+            blur_surf = item.get("blur_surface")
+            if blur_surf is not None and item.get("enter_animation") == "pop":
+                card_x, card_y = self._card_origin(item, item["final_x"], item["final_y"])
+                cw, ch = item["image"].size
+                cr = float((item.get("gpu_blur_spec") or {}).get("corner_radius", 0.0))
+                blur_surf.set_bounds(
+                    card_x, card_y, cw, ch, cr,
+                    insert_after_hwnd=hwnd, alpha=item.get("base_alpha", 255),
+                )
             if not self._update_window_alpha(hwnd, item, item.get("base_alpha", 255)):
                 user32.DestroyWindow(hwnd)
                 return
+
+        if (item.get("adaptive_contrast") is not None
+                and (item["final_x"], item["final_y"]) != (item["base_x"], item["base_y"])):
+            self._update_adaptive_contrast_at(hwnd, item, item["final_x"], item["final_y"])
 
         item.pop("pop_card_pm", None)
         item.pop("pop_shadow_pm", None)
@@ -1073,6 +1206,14 @@ class NativePopupBackend:
         card_frame = card_pm.resize((scaled_w, scaled_h), Image.Resampling.BILINEAR)
         if not self._upload_transient_frame(hwnd, card_frame, dst_cx, dst_cy, alpha):
             return False
+
+        blur_surf = item.get("blur_surface")
+        if blur_surf is not None:
+            base_cr = float((item.get("gpu_blur_spec") or {}).get("corner_radius", 0.0))
+            blur_surf.set_bounds(
+                dst_cx, dst_cy, scaled_w, scaled_h, base_cr * factor,
+                insert_after_hwnd=hwnd, alpha=alpha,
+            )
 
         shadow_hwnd = item.get("shadow_hwnd")
         shadow_img = item.get("shadow_image")
@@ -1139,7 +1280,7 @@ class NativePopupBackend:
             item["current_x"] = int(x)
             item["current_y"] = int(y)
             alpha = int(round(item.get("base_alpha", 255) * _ease_out_cubic(progress)))
-            if not self._update_window_alpha(hwnd, item, alpha):
+            if not self._update_window_alpha(hwnd, item, alpha, sync_blur_pos=True):
                 self._finish_slide(hwnd, item, snap_to_final=True)
                 return
         elif not self._move_window(hwnd, x, y):
@@ -1149,7 +1290,78 @@ class NativePopupBackend:
         if progress >= 1.0:
             self._finish_slide(hwnd, item, snap_to_final=False)
 
-    def _update_window_alpha(self, hwnd, item, alpha):
+    @staticmethod
+    def _point_in_close_rect(item, lx: int, ly: int) -> bool:
+        cr = item.get("close_rect")
+        if not cr or len(cr) != 4:
+            return False
+        x1, y1, x2, y2 = cr
+        return x1 <= lx <= x2 and y1 <= ly <= y2
+
+    def _get_or_build_hover_hdc(self, item, state: str):
+        if state == "none":
+            return item.get("hdc")
+        cache = item.setdefault("hover_surfaces", {})
+        if state in cache:
+            return cache[state][0]
+        render_fn = item.get("render_hover")
+        if not callable(render_fn):
+            return item.get("hdc")
+        try:
+            img_h = render_fn(state)
+            if img_h is None:
+                return item.get("hdc")
+            w, h = img_h.size
+            bgra = to_bgra_premultiplied(img_h)
+            bmi = BITMAPINFO()
+            bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+            bmi.bmiHeader.biWidth = w
+            bmi.bmiHeader.biHeight = -h
+            bmi.bmiHeader.biPlanes = 1
+            bmi.bmiHeader.biBitCount = 32
+            bmi.bmiHeader.biCompression = BI_RGB
+            bmi.bmiHeader.biSizeImage = w * h * 4
+            hdc = gdi32.CreateCompatibleDC(None)
+            if not hdc:
+                return item.get("hdc")
+            bits = LPVOID()
+            hbmp = gdi32.CreateDIBSection(
+                hdc, ctypes.byref(bmi), DIB_RGB_COLORS, ctypes.byref(bits), None, 0
+            )
+            if not hbmp:
+                gdi32.DeleteDC(hdc)
+                return item.get("hdc")
+            old = gdi32.SelectObject(hdc, hbmp)
+            ctypes.memmove(bits, bgra, len(bgra))
+            cache[state] = (hdc, hbmp, old, bits)
+            return hdc
+        except Exception:
+            return item.get("hdc")
+
+    def _apply_hover_state(self, hwnd, item, next_state: str):
+        item["hover_state"] = next_state
+        user32.SetCursor(_hand_cursor if next_state == "close" else _arrow_cursor)
+        target_hdc = self._get_or_build_hover_hdc(item, next_state)
+        if not target_hdc:
+            return
+        canvas_x = item.get("current_x", item["final_x"])
+        canvas_y = item.get("current_y", item["final_y"])
+        card_x, card_y = self._card_origin(item, canvas_x, canvas_y)
+        card_w, card_h = item["image"].size
+        pt_dst = POINT(card_x, card_y)
+        size = SIZE(card_w, card_h)
+        pt_src = POINT(0, 0)
+        blend = BLENDFUNCTION()
+        blend.BlendOp = AC_SRC_OVER
+        blend.BlendFlags = 0
+        blend.SourceConstantAlpha = max(0, min(255, int(item.get("base_alpha", 255))))
+        blend.AlphaFormat = AC_SRC_ALPHA
+        user32.UpdateLayeredWindow(
+            hwnd, None, ctypes.byref(pt_dst), ctypes.byref(size),
+            target_hdc, ctypes.byref(pt_src), 0, ctypes.byref(blend), ULW_ALPHA,
+        )
+
+    def _update_window_alpha(self, hwnd, item, alpha, *, sync_blur_pos=False):
         alpha = max(0, min(int(alpha), 255))
 
         canvas_x = item.get("current_x", item["final_x"])
@@ -1168,12 +1380,16 @@ class NativePopupBackend:
         blend.SourceConstantAlpha = alpha
         blend.AlphaFormat = AC_SRC_ALPHA
 
+        active_state = item.get("hover_state", "none")
+        hover_cache = item.get("hover_surfaces") or {}
+        active_hdc = hover_cache[active_state][0] if active_state in hover_cache else item["hdc"]
+
         ok = user32.UpdateLayeredWindow(
             hwnd,
             None,
             ctypes.byref(pt_dst),
             ctypes.byref(size),
-            item["hdc"],
+            active_hdc,
             ctypes.byref(pt_src),
             0,
             ctypes.byref(blend),
@@ -1186,6 +1402,17 @@ class NativePopupBackend:
                 f"alpha={alpha} err={ctypes.get_last_error()}"
             )
             return False
+
+        blur_surf = item.get("blur_surface")
+        if blur_surf is not None:
+            if sync_blur_pos:
+                cr = float((item.get("gpu_blur_spec") or {}).get("corner_radius", 0.0))
+                blur_surf.set_bounds(
+                    card_x, card_y, card_w, card_h, cr,
+                    insert_after_hwnd=hwnd, alpha=alpha,
+                )
+            else:
+                blur_surf.set_opacity(alpha)
 
         shadow_hwnd = item.get("shadow_hwnd")
         shadow_hdc = item.get("shadow_hdc")
@@ -1237,6 +1464,44 @@ class NativePopupBackend:
         if not user32.SetTimer(hwnd, FADE_TIMER_ID, FADE_TICK_MS, None):
             user32.DestroyWindow(hwnd)
 
+    def _clear_hover_surfaces(self, item):
+        for surf in (item.get("hover_surfaces") or {}).values():
+            self._free_surface(surf[0], surf[1], surf[2])
+        item["hover_surfaces"] = {}
+
+    def _update_adaptive_contrast_at(self, hwnd, item, canvas_x, canvas_y):
+        """Re-check desktop luminance after reflow and flip white/dark glass text if needed."""
+        ac = item.get("adaptive_contrast")
+        bits = item.get("bits")
+        hdc = item.get("hdc")
+        if ac is None or not bits or not hdc:
+            return
+        try:
+            from popup_glass import sample_backdrop_luminance, should_use_dark_glass
+            card_x, card_y = self._card_origin(item, canvas_x, canvas_y)
+            cw, ch = item["image"].size
+            bg_luma = sample_backdrop_luminance(
+                card_x, card_y, cw, ch, exclude_hwnds=self.get_active_hwnds()
+            )
+            next_dark = should_use_dark_glass(
+                ac["eff_style"], bg_luma, translucent=True, blur_opacity=ac["blur_opacity"]
+            )
+            if next_dark == ac["dark_glass_box"][0]:
+                return
+            ac["dark_glass_box"][0] = next_dark
+            new_img = ac["render_rest"](next_dark)
+            if new_img is None or new_img.size != (cw, ch):
+                return
+            bgra = to_bgra_premultiplied(new_img)
+            ctypes.memmove(bits, bgra, len(bgra))
+            item["image"] = new_img
+            self._clear_hover_surfaces(item)
+            self._update_window_alpha(hwnd, item, item.get("base_alpha", 255))
+            if item.get("hover_state", "none") != "none":
+                self._apply_hover_state(hwnd, item, item["hover_state"])
+        except Exception:
+            pass
+
     def _reflow_stack(self):
         """Reassign overlapping slots; animate only existing, fully-owned HWNDs."""
         from popup_stack_layout import slot_position
@@ -1285,8 +1550,11 @@ class NativePopupBackend:
         y = _slide_x(item["reflow_from_y"], item["final_y"], progress)
         if not self._move_window(hwnd, x, y):
             user32.DestroyWindow(hwnd)
-        elif progress >= 1:
+            return
+        if progress >= 1.0:
             user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+            if item.get("adaptive_contrast") is not None:
+                self._update_adaptive_contrast_at(hwnd, item, item["final_x"], item["final_y"])
 
     def _advance_fade(self, hwnd):
         item = self._windows.get(hwnd)
@@ -1537,13 +1805,42 @@ class NativePopupBackend:
 
         item["hdc"], item["hbmp"], item["old"], item["bits"] = surface
 
+        # 3) Optional real-time GPU Gaussian blur backdrop sitting strictly between card & shadow
+        blur_spec = item.get("gpu_blur_spec")
+        blur_surf = None
+        if blur_spec and self._gpu_blur is not None and self._gpu_blur.available:
+            blur_surf = self._gpu_blur.create_surface(
+                card_x, card_y, card_w, card_h,
+                float(blur_spec.get("corner_radius", 0.0)),
+                blur_amount=float(blur_spec.get("blur_amount", 20.0)),
+                initial_alpha=initial_alpha,
+            )
+            item["blur_surface"] = blur_surf
+
+        with self._hwnd_lock:
+            self._active_hwnds.add(int(hwnd))
+            if blur_surf and blur_surf.hwnd:
+                self._active_hwnds.add(int(blur_surf.hwnd))
+            if item.get("shadow_hwnd"):
+                self._active_hwnds.add(int(item["shadow_hwnd"]))
+
         if item.get("shadow_hwnd"):
             user32.ShowWindow(item["shadow_hwnd"], SW_SHOW_NOACTIVATE)
+        if blur_surf is not None:
+            blur_surf.show()
         user32.ShowWindow(hwnd, SW_SHOW_NOACTIVATE)
-        if item.get("shadow_hwnd"):
-            # Pin shadow strictly beneath its card HWND in Z-order.
+
+        # Pin strict Z-order: card (top) -> gpu blur (middle) -> shadow (bottom)
+        prev_hwnd = hwnd
+        if blur_surf is not None and blur_surf.hwnd:
             user32.SetWindowPos(
-                item["shadow_hwnd"], hwnd, start_x, start_y, 0, 0,
+                blur_surf.hwnd, prev_hwnd, card_x, card_y, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            prev_hwnd = blur_surf.hwnd
+        if item.get("shadow_hwnd"):
+            user32.SetWindowPos(
+                item["shadow_hwnd"], prev_hwnd, start_x, start_y, 0, 0,
                 SWP_NOSIZE | SWP_NOACTIVATE,
             )
         self._notify_status(item, "popup_native_window_shown")
@@ -1597,6 +1894,17 @@ class NativePopupBackend:
         self._stack[:] = [h for h in self._stack if h != hwnd]
 
         shadow_hwnd = item.get("shadow_hwnd")
+        blur_surf = item.get("blur_surface")
+        blur_hwnd = blur_surf.hwnd if blur_surf and blur_surf.hwnd else None
+        with self._hwnd_lock:
+            self._active_hwnds.discard(int(hwnd))
+            if blur_hwnd:
+                self._active_hwnds.discard(int(blur_hwnd))
+            if shadow_hwnd:
+                self._active_hwnds.discard(int(shadow_hwnd))
+        if blur_surf is not None:
+            item["blur_surface"] = None
+            blur_surf.destroy()
         if shadow_hwnd:
             item["shadow_hwnd"] = None
             try:
@@ -1616,5 +1924,9 @@ class NativePopupBackend:
             self._reflow_stack()
         self._free_surface(item.get("hdc"), item.get("hbmp"), item.get("old"))
         item["hdc"] = item["hbmp"] = item["old"] = item["bits"] = None
+        self._clear_hover_surfaces(item)
+        item.pop("adaptive_contrast", None)
+        item.pop("gpu_blur_spec", None)
+        item.pop("render_hover", None)
         item.pop("pop_card_pm", None)
         item.pop("pop_shadow_pm", None)

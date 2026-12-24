@@ -20,6 +20,15 @@ from i18n import (
     resolve_popup_message,
     set_language_preference,
 )
+from popup_glass import (
+    DEFAULT_BLUR_OPACITY,
+    VALID_BANNER_STYLES,
+    VALID_BLUR_OPACITIES,
+    VALID_POPUP_TEMPLATES,
+    normalize_banner_style,
+    normalize_blur_opacity,
+    normalize_popup_template,
+)
 from popup_stack_layout import (
     MAX_POPUP_SCALE,
     MIN_POPUP_SCALE,
@@ -37,9 +46,14 @@ _POSITION = set(VALID_POSITIONS)
 _STACK_MODE = set(VALID_STACK_MODES)
 _ENTER_ANIMATION = set(VALID_ENTER_ANIMATIONS)
 _SLIDE_DIRECTION = set(VALID_SLIDE_DIRECTIONS)
+_POPUP_TEMPLATE = set(VALID_POPUP_TEMPLATES)
+_BLUR_OPACITY = set(VALID_BLUR_OPACITIES)
+_BANNER_STYLE = set(VALID_BANNER_STYLES)
 _ALLOWED_KEYS = {
     'position', 'popup_scale', 'custom_anchor',
     'stack_mode', 'enter_animation', 'slide_direction',
+    'popup_template', 'popup_translucent', 'popup_blur_opacity',
+    'banner_style',
     'duration', 'sound_enabled', 'pin_until_click',
     'dnd_enabled', 'dnd_start', 'dnd_end', 'dnd_days',
 }
@@ -130,6 +144,10 @@ class SettingsBridgeAdapter:
             'stack_mode': cfg.get('stack_mode', 'stack') if cfg.get('stack_mode') in _STACK_MODE else 'stack',
             'enter_animation': cfg.get('enter_animation', 'slide') if cfg.get('enter_animation') in _ENTER_ANIMATION else 'slide',
             'slide_direction': cfg.get('slide_direction', 'auto') if cfg.get('slide_direction') in _SLIDE_DIRECTION else 'auto',
+            'popup_template': normalize_popup_template(cfg.get('popup_template', 'macos')),
+            'popup_translucent': bool(cfg.get('popup_translucent', True)),
+            'popup_blur_opacity': normalize_blur_opacity(cfg.get('popup_blur_opacity', DEFAULT_BLUR_OPACITY)),
+            'banner_style': normalize_banner_style(cfg.get('banner_style', 'auto')),
             'layout_editor_open': editor_open,
             'duration': cfg.get('duration', 5),
             'sound_enabled': cfg.get('sound_enabled', False),
@@ -299,7 +317,7 @@ class SettingsBridgeAdapter:
                 position=s.get('position', '右上'),
                 duration=dur,
                 sound=s.get('sound_enabled', False),
-                style=s.get('banner_style', 'light'),
+                style=s.get('banner_style', 'auto'),
                 rounded=s.get('banner_rounded', True),
                 icon_char='K',
                 icon_path=icon_path,
@@ -310,6 +328,9 @@ class SettingsBridgeAdapter:
                 stack_mode=s.get('stack_mode', 'stack'),
                 enter_animation=s.get('enter_animation', 'slide'),
                 slide_direction=s.get('slide_direction', 'auto'),
+                template=s.get('popup_template', 'macos'),
+                translucent=s.get('popup_translucent', True),
+                blur_opacity=s.get('popup_blur_opacity', DEFAULT_BLUR_OPACITY),
             )
             popup.show_popup(samples[0][0], samples[0][1], **common_kw)
 
@@ -532,13 +553,16 @@ class SettingsBridgeAdapter:
                              s.get('position', '右上'),
                              -1 if s.get('pin_until_click', False) else s.get('duration', 5),
                              s.get('sound_enabled', False),
-                             style=s.get('banner_style', 'light'),
+                             style=s.get('banner_style', 'auto'),
                              rounded=s.get('banner_rounded', True), proc_name=None,
                              popup_scale=s.get('popup_scale', 1.0),
                              custom_anchor=s.get('custom_anchor'),
                              stack_mode=s.get('stack_mode', 'stack'),
                              enter_animation=s.get('enter_animation', 'slide'),
-                             slide_direction=s.get('slide_direction', 'auto'))
+                             slide_direction=s.get('slide_direction', 'auto'),
+                             template=s.get('popup_template', 'macos'),
+                             translucent=s.get('popup_translucent', True),
+                             blur_opacity=s.get('popup_blur_opacity', DEFAULT_BLUR_OPACITY))
             return self.snapshot()
         raise ValueError('unknown_action')
 
@@ -590,11 +614,23 @@ class SettingsBridgeAdapter:
             if value not in _SLIDE_DIRECTION:
                 raise ValueError('invalid_slide_direction')
             return value
+        if key == 'popup_template':
+            if value not in _POPUP_TEMPLATE:
+                raise ValueError('invalid_popup_template')
+            return value
+        if key == 'banner_style':
+            if value not in _BANNER_STYLE:
+                raise ValueError('invalid_banner_style')
+            return value
+        if key == 'popup_blur_opacity':
+            if type(value) is not int or value not in _BLUR_OPACITY:
+                raise ValueError('invalid_popup_blur_opacity')
+            return value
         if key == 'duration':
             if type(value) is not int or not 1 <= value <= 10:
                 raise ValueError('invalid_duration')
             return value
-        if key in ('sound_enabled', 'pin_until_click', 'dnd_enabled'):
+        if key in ('sound_enabled', 'pin_until_click', 'dnd_enabled', 'popup_translucent'):
             self._boolean(value)
             return value
         if key in ('dnd_start', 'dnd_end'):

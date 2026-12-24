@@ -103,6 +103,10 @@ public sealed class CoreSnapshot
     [JsonPropertyName("stack_mode")] public string StackMode { get; set; } = "stack";
     [JsonPropertyName("enter_animation")] public string EnterAnimation { get; set; } = "slide";
     [JsonPropertyName("slide_direction")] public string SlideDirection { get; set; } = "auto";
+    [JsonPropertyName("popup_template")] public string PopupTemplate { get; set; } = "macos";
+    [JsonPropertyName("popup_translucent")] public bool PopupTranslucent { get; set; } = true;
+    [JsonPropertyName("popup_blur_opacity")] public int PopupBlurOpacity { get; set; } = 50;
+    [JsonPropertyName("banner_style")] public string BannerStyle { get; set; } = "auto";
     [JsonPropertyName("layout_editor_open")] public bool LayoutEditorOpen { get; set; }
     [JsonPropertyName("duration")] public int Duration { get; set; } = 5;
     [JsonPropertyName("sound_enabled")] public bool SoundEnabled { get; set; }
