@@ -5,14 +5,14 @@
 SourceDir=..
 OutputDir=Output
 AppName=Knock
-AppVersion=1.6.5
-AppVerName=Knock 1.6.5
+AppVersion=1.7.0
+AppVerName=Knock 1.7.0
 AppPublisher=Cheney
 AppComments=A lightweight notification companion for Windows.
 AppId=CheneyMsgNotifier
 DefaultDirName={autopf}\Knock
 DefaultGroupName=Knock
-OutputBaseFilename=Knock_v1.6.5_Setup
+OutputBaseFilename=Knock_v1.7.0_Setup
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\Knock.exe
 Compression=lzma
@@ -26,13 +26,13 @@ CloseApplications=yes
 CloseApplicationsFilter=*.exe,*.dll,*.chm
 RestartApplications=no
 MinVersion=10.0.17763
-VersionInfoVersion=1.6.5.0
-VersionInfoTextVersion=1.6.5
-VersionInfoProductVersion=1.6.5
+VersionInfoVersion=1.7.0.0
+VersionInfoTextVersion=1.7.0
+VersionInfoProductVersion=1.7.0
 VersionInfoCompany=Cheney
 VersionInfoDescription=Knock Setup
 VersionInfoProductName=Knock
-VersionInfoOriginalFileName=Knock_v1.6.5_Setup.exe
+VersionInfoOriginalFileName=Knock_v1.7.0_Setup.exe
 VersionInfoCopyright=Copyright (C) Cheney
 
 [Languages]

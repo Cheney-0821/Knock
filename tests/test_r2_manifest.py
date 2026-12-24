@@ -43,6 +43,10 @@ class R2ManifestTests(unittest.TestCase):
         notes_164 = extract_changelog_notes(ROOT / "CHANGELOG.md", "1.6.4")
         self.assertIn("高分屏清晰渲染", notes_164)
         self.assertIn("<summary>English</summary>", notes_164)
+        notes_170 = extract_changelog_notes(ROOT / "CHANGELOG.md", "1.7.0")
+        self.assertIn("实时 GPU 透明磨砂效果", notes_170)
+        self.assertIn("<summary>English</summary>", notes_170)
+        self.assertLessEqual(len(notes_170), 4000)
         self.assertEqual(extract_changelog_notes(ROOT / "CHANGELOG.md", "9.9.9"), "")
 
     def test_cli_writes_manifest_sha256_and_release_notes(self) -> None:

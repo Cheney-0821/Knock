@@ -11,7 +11,7 @@ import re
 
 APP_NAME = "Knock"
 APP_TAGLINE = "A lightweight notification companion for Windows."
-APP_VERSION = "1.6.5"
+APP_VERSION = "1.7.0"
 
 # Public update repo — used by release/fallback links
 UPDATE_REPO = "Cheney-0821/Knock"

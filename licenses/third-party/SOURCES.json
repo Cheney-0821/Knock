@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Knock",
   "baseline_branch": "main",
-  "product_version": "1.6.5",
+  "product_version": "1.7.0",
   "generated_from": "Knock v1.6.0 isolated runtime distribution (41 top-level CRT/API-set DLLs omitted), upstream archive verification (30 runtime license/notice files), PE import audit, and clean Windows 10 22H2 x64 VM installer/runtime acceptance",
   "hash_algorithm": "SHA-256",
   "entries": [

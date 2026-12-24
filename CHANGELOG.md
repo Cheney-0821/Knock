@@ -4,6 +4,35 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-24
+
+### 新增
+- **双样式通知卡片**：提供 **macOS 风格**（默认）与 **Windows 11 原生** 两套精细排版样式，均支持独立关闭按钮（macOS 左上角悬停浮出、Win11 右上角常驻，带清晰悬停与按下反馈；点击 `×` 仅关闭弹窗，不拉起目标软件）。
+- **实时 GPU 透明磨砂效果**：基于 Windows 原生 `Windows.UI.Composition` 硬件合成实现 60–144fps 实时模糊，背景视频、网页滚动与弹窗顶推均可实时流动模糊，所有样式共用并提供 **通透 / 适中（默认）/ 柔和** 三档；支持按底层明暗自动切换暗色磨砂白字与浅色磨砂深字，老系统自动优雅回退。
+- **自定义弹窗位置、大小与排布**：支持 6 处预设位置（默认右上角）及桌面直接拖拽定位、四角等比缩放（75%–135%，多屏独立记忆）；多条消息支持 **列表平铺**（新默认）与 **交错堆叠**，并在通知外观页新增「预览效果」按钮。
+- **统一出入场动效**：新增 **弹出**（新默认，Q 弹弹簧）、**滑入**（支持自定义滑入方向）、**淡入** 三套动效，且出场动画与入场形成自然镜像呼应。
+- **全屏自动免打扰**：内置真全屏自动识别，全屏游戏、全屏观影或演示文稿期间自动静音拦截弹窗，普通最大化窗口与锁屏不受影响。
+
+### 优化
+- **主题联动与界面精简**：「关于与诊断」中的「外观主题」现同步控制设置窗口与桌面弹窗深浅配色；透明磨砂与版本更新折叠栏默认收起，界面更清爽。
+- **诊断信息完善**：复制诊断信息与诊断 ZIP 同步记录脱敏后的外观配置、实际渲染模式（GPU/回退）、DPI 缩放与全屏拦截事件，便于快速排查显示异常。
+
+<details>
+<summary>English</summary>
+
+### Added
+- **Two refined popup styles**: choose between **macOS style** (default) and **Windows 11 native** layouts, both featuring an independent close (`×`) button with crisp hover and pressed feedback that dismisses the popup without activating the target app.
+- **Real-time GPU frosted glass**: hardware-accelerated `Windows.UI.Composition` backdrop blur shared across all styles so live videos, scrolling pages, and reflowing cards blur smoothly in real time. Includes three calibrated presets (**Light / Balanced / Soft**) plus automatic dark-backdrop white-text legibility and graceful fallback on older systems.
+- **Custom position, size, and layout**: pick from 6 presets (default Top-right) or drag & corner-resize directly on the desktop (`75%–135%`, per-monitor anchor), switch between **Vertical list** (new default) and **Staggered stack**, and test live via the new **Preview** button.
+- **Unified entrance & exit animations**: choose **Pop** (new default Q-bounce spring), **Slide** (with configurable edge direction), or **Fade**, with matching mirrored dismiss animations.
+- **Automatic fullscreen suppression**: quietly suppresses popups during true fullscreen games, videos, and presentations while leaving normal maximized windows and lock screens unaffected.
+
+### Improved
+- **Unified theme & cleaner defaults**: the Theme setting in About now controls both the Settings window and desktop popups; the Frosted Glass and Version & Updates expanders stay collapsed by default.
+- **Expanded sanitized diagnostics**: diagnostic reports and ZIP bundles now include strictly allowlisted appearance settings, live render mode (GPU vs. fallback), DPI scale, and fullscreen suppression events.
+
+</details>
+
 ## [1.6.5] - 2026-12-23
 
 ### 修复

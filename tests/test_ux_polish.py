@@ -115,6 +115,10 @@ class UxPolishTests(unittest.TestCase):
         self.assertNotIn("ReleasesLinkButton", about)
         self.assertIn("UpdateExpander", about)
         self.assertNotIn("UpdateActionsPanel", about)
+        update_tag = about.split('x:Name="UpdateExpander"', 1)[1].split(">", 1)[0]
+        self.assertIn('IsExpanded="False"', update_tag)
+        glass_tag = appearance.split('x:Name="GlassExpander"', 1)[1].split(">", 1)[0]
+        self.assertIn('IsExpanded="False"', glass_tag)
         header_section = about.split("<Expander.Header>", 1)[1].split("</Expander.Header>", 1)[0]
         for btn in ("CheckUpdateButton", "DownloadUpdateButton", "CancelDownloadButton", "InstallUpdateButton"):
             self.assertIn(btn, header_section)
