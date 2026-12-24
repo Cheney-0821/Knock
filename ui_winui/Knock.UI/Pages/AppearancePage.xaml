@@ -4,29 +4,92 @@
       xmlns:controls="using:Knock.UI.Controls">
     <ScrollViewer>
         <StackPanel MaxWidth="920" Margin="36,28,36,42" Spacing="20">
-            <StackPanel Spacing="5">
-                <TextBlock x:Name="PageTitleText" Text="通知外观" Style="{StaticResource PageHeaderStyle}"/>
-                <TextBlock x:Name="PageSubtitleText" Text="调整桌面通知的显示方式。" Style="{StaticResource MutedTextStyle}"/>
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="5">
+                    <TextBlock x:Name="PageTitleText" Text="通知外观" Style="{StaticResource PageHeaderStyle}"/>
+                    <TextBlock x:Name="PageSubtitleText" Text="调整桌面通知的位置、大小、排布与动效。" Style="{StaticResource MutedTextStyle}"/>
+                </StackPanel>
+                <Button x:Name="PreviewPopupsButton"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Click="PreviewPopups_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE768;" FontSize="13" />
+                        <TextBlock x:Name="PreviewPopupsButtonText" Text="预览效果" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="PositionSectionHeader" Text="位置与大小" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <controls:LocalSettingsCard x:Name="PositionCard" HeaderIconGlyph="&#xE7F4;" Header="弹出位置与大小"
+                                            Description="选择通知显示位置，或点「自定义…」在桌面直接拖动和缩放">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox x:Name="PositionCombo" MinWidth="148"
+                                  AutomationProperties.Name="通知显示位置"
+                                  SelectionChanged="PositionCombo_SelectionChanged">
+                            <ComboBoxItem x:Name="PosTopLeftItem" Content="左上角" />
+                            <ComboBoxItem x:Name="PosTopCenterItem" Content="顶部居中" />
+                            <ComboBoxItem x:Name="PosTopRightItem" Content="右上角" />
+                            <ComboBoxItem x:Name="PosBottomLeftItem" Content="左下角" />
+                            <ComboBoxItem x:Name="PosBottomCenterItem" Content="底部居中" />
+                            <ComboBoxItem x:Name="PosBottomRightItem" Content="右下角" />
+                            <ComboBoxItem x:Name="PosCustomItem" Content="自定义位置" />
+                        </ComboBox>
+                        <Button x:Name="CustomizeLayoutButton"
+                                Content="自定义…"
+                                Click="CustomizeLayout_Click" />
+                    </StackPanel>
+                </controls:LocalSettingsCard>
             </StackPanel>
 
             <StackPanel Spacing="4">
-                <TextBlock x:Name="DisplaySectionHeader" Text="显示与行为" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
-                <controls:LocalSettingsCard x:Name="PositionCard" HeaderIconGlyph="&#xE7F4;" Header="弹出位置"
-                                       Description="选择通知在屏幕上的显示位置">
-                    <ComboBox x:Name="PositionCombo" MinWidth="154"
-                              AutomationProperties.Name="通知显示位置"
-                              SelectionChanged="PositionCombo_SelectionChanged">
-                        <ComboBoxItem x:Name="PosTopLeftItem" Content="左上角" />
-                        <ComboBoxItem x:Name="PosTopRightItem" Content="右上角" />
-                        <ComboBoxItem x:Name="PosBottomLeftItem" Content="左下角" />
-                        <ComboBoxItem x:Name="PosBottomRightItem" Content="右下角" />
+                <TextBlock x:Name="MotionSectionHeader" Text="排布与动画" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <controls:LocalSettingsCard x:Name="StackModeCard" HeaderIconGlyph="&#xE8FD;" Header="多条通知排布"
+                                            Description="同时收到多条通知时的展示方式">
+                    <ComboBox x:Name="StackModeCombo" MinWidth="154"
+                              AutomationProperties.Name="多条通知排布方式"
+                              SelectionChanged="StackModeCombo_SelectionChanged">
+                        <ComboBoxItem x:Name="StackModeStackItem" Content="交错堆叠" />
+                        <ComboBoxItem x:Name="StackModeListItem" Content="列表平铺" />
                     </ComboBox>
                 </controls:LocalSettingsCard>
 
+                <controls:LocalSettingsCard x:Name="EnterAnimationCard" HeaderIconGlyph="&#xE945;" Header="入场动画"
+                                            Description="选择通知出现时的动画风格">
+                    <ComboBox x:Name="EnterAnimationCombo" MinWidth="154"
+                              AutomationProperties.Name="弹窗入场动画"
+                              SelectionChanged="EnterAnimationCombo_SelectionChanged">
+                        <ComboBoxItem x:Name="AnimSlideItem" Content="边缘滑入" />
+                        <ComboBoxItem x:Name="AnimFadeItem" Content="原地淡入" />
+                        <ComboBoxItem x:Name="AnimPopItem" Content="轻弹弹出" />
+                    </ComboBox>
+                </controls:LocalSettingsCard>
+
+                <controls:LocalSettingsCard x:Name="SlideDirectionCard" HeaderIconGlyph="&#xE759;" Header="滑入方向"
+                                            Description="指定边缘滑入时的进入方向">
+                    <ComboBox x:Name="SlideDirectionCombo" MinWidth="154"
+                              AutomationProperties.Name="弹窗滑入方向"
+                              SelectionChanged="SlideDirectionCombo_SelectionChanged">
+                        <ComboBoxItem x:Name="DirAutoItem" Content="自动（最近边缘）" />
+                        <ComboBoxItem x:Name="DirTopItem" Content="从顶部" />
+                        <ComboBoxItem x:Name="DirBottomItem" Content="从底部" />
+                        <ComboBoxItem x:Name="DirLeftItem" Content="从左侧" />
+                        <ComboBoxItem x:Name="DirRightItem" Content="从右侧" />
+                    </ComboBox>
+                </controls:LocalSettingsCard>
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="DisplaySectionHeader" Text="停留与提醒" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
                 <controls:LocalSettingsCard x:Name="DurationCard"
-                                       HeaderIconGlyph="&#xE916;"
-                                       Header="停留时间"
-                                       Description="到达指定时间后自动关闭通知">
+                                            HeaderIconGlyph="&#xE916;"
+                                            Header="停留时间"
+                                            Description="到达指定时间后自动关闭通知">
                     <Grid Width="268" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -44,14 +107,14 @@
                 </controls:LocalSettingsCard>
 
                 <controls:LocalSettingsCard x:Name="SoundCard" HeaderIconGlyph="&#xE767;" Header="提示音"
-                                       Description="弹出通知时额外播放提示音">
+                                            Description="弹出通知时额外播放提示音">
                     <ToggleSwitch MinWidth="0" x:Name="SoundToggle"
                                   AutomationProperties.Name="弹窗提示音"
                                   Toggled="SoundToggle_Toggled" />
                 </controls:LocalSettingsCard>
 
                 <controls:LocalSettingsCard x:Name="PinCard" HeaderIconGlyph="&#xE718;" Header="保持显示直到点击"
-                                       Description="通知不会自动关闭，停留时间设置将不再生效">
+                                            Description="通知不会自动关闭，停留时间设置将不再生效">
                     <ToggleSwitch MinWidth="0" x:Name="PinToggle"
                                   AutomationProperties.Name="保持通知直到点击"
                                   Toggled="PinToggle_Toggled" />

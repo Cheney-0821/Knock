@@ -42,6 +42,7 @@ a = Analysis(
         'pycaw', 'pycaw.pycaw',
         'tkinterdnd2',
         'popup_stack_layout',
+        'popup_layout_editor',
         *_uia_hiddenimports,
     ],
     hookspath=[os.path.join(_root, 'packaging', 'hooks')],

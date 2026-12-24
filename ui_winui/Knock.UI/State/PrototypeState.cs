@@ -14,7 +14,13 @@ public sealed class PrototypeState
     public bool IsHydrating { get; private set; }
     public CoreUpdate Update { get; private set; } = new();
     public bool Monitoring { get; private set; }
-    public string Position { get; private set; } = "右下角";
+    public string Position { get; private set; } = "右上";
+    public double PopupScale { get; private set; } = 1.0;
+    public CoreCustomAnchor? CustomAnchor { get; private set; }
+    public string StackMode { get; private set; } = "stack";
+    public string EnterAnimation { get; private set; } = "slide";
+    public string SlideDirection { get; private set; } = "auto";
+    public bool LayoutEditorOpen { get; private set; }
     public int DurationSeconds { get; private set; } = 5;
     public bool SoundEnabled { get; private set; }
     public bool PinUntilClick { get; private set; }
@@ -40,9 +46,16 @@ public sealed class PrototypeState
             Monitoring = snapshot.Monitoring;
             Position = snapshot.Position switch
             {
-                "左上" => "左上角", "右上" => "右上角",
-                "左下" => "左下角", _ => "右下角"
+                "左上" or "顶部" or "右上" or "左下" or "底部" or "右下" or "自定义" => snapshot.Position,
+                _ => "右上"
             };
+            PopupScale = Math.Clamp(snapshot.PopupScale <= 0 ? 1.0 : snapshot.PopupScale, 0.75, 1.35);
+            CustomAnchor = snapshot.CustomAnchor;
+            StackMode = snapshot.StackMode is "list" ? "list" : "stack";
+            EnterAnimation = snapshot.EnterAnimation is "fade" or "pop" ? snapshot.EnterAnimation : "slide";
+            SlideDirection = snapshot.SlideDirection is "top" or "bottom" or "left" or "right"
+                ? snapshot.SlideDirection : "auto";
+            LayoutEditorOpen = snapshot.LayoutEditorOpen;
             DurationSeconds = Math.Clamp(snapshot.Duration, 1, 10);
             SoundEnabled = snapshot.SoundEnabled;
             PinUntilClick = snapshot.PinUntilClick;

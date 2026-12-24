@@ -354,6 +354,11 @@ class HeadlessCore(MonitorCoreMixin):
             except Exception:
                 pass
         try:
+            import popup_layout_editor
+            popup_layout_editor.get_layout_editor().close()
+        except Exception:
+            pass
+        try:
             self._app_log.record("app_exiting", version=APP_VERSION)
         except Exception:
             pass

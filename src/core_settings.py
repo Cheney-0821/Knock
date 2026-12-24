@@ -147,7 +147,12 @@ STATS_FILE = os.path.join(_DATA_DIR, "stats.json")
 
 DEFAULTS = {
     "targets": {},
-    "position": "右下", "duration": 5, "cooldown": 0.1,
+    "position": "右上", "duration": 5, "cooldown": 0.1,
+    "popup_scale": 1.0,
+    "custom_anchor": None,
+    "stack_mode": "stack",
+    "enter_animation": "slide",
+    "slide_direction": "auto",
     "sound_enabled": False, "pin_until_click": False,
     "custom_message": "可能有新的消息！",
     "banner_style": "light", "banner_rounded": True,

@@ -8,10 +8,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import threading
 import time
 
 import popup
-from core_settings import get_equivalent_process_names
+from core_settings import _BASE, get_equivalent_process_names
 from i18n import (
     ALLOWED_PREFERENCES,
     normalize_preference,
@@ -19,12 +20,29 @@ from i18n import (
     resolve_popup_message,
     set_language_preference,
 )
+from popup_stack_layout import (
+    MAX_POPUP_SCALE,
+    MIN_POPUP_SCALE,
+    VALID_ENTER_ANIMATIONS,
+    VALID_POSITIONS,
+    VALID_SLIDE_DIRECTIONS,
+    VALID_STACK_MODES,
+    clamp_popup_scale,
+    normalize_custom_anchor,
+)
 from version import APP_VERSION
 
 _VALID_TIME = re.compile(r'^(?:[01]\d|2[0-3]):[0-5]\d$')
-_POSITION = {'左上', '右上', '左下', '右下'}
-_ALLOWED_KEYS = {'position', 'duration', 'sound_enabled', 'pin_until_click',
-                 'dnd_enabled', 'dnd_start', 'dnd_end', 'dnd_days'}
+_POSITION = set(VALID_POSITIONS)
+_STACK_MODE = set(VALID_STACK_MODES)
+_ENTER_ANIMATION = set(VALID_ENTER_ANIMATIONS)
+_SLIDE_DIRECTION = set(VALID_SLIDE_DIRECTIONS)
+_ALLOWED_KEYS = {
+    'position', 'popup_scale', 'custom_anchor',
+    'stack_mode', 'enter_animation', 'slide_direction',
+    'duration', 'sound_enabled', 'pin_until_click',
+    'dnd_enabled', 'dnd_start', 'dnd_end', 'dnd_days',
+}
 
 
 class SettingsBridgeAdapter:
@@ -96,11 +114,23 @@ class SettingsBridgeAdapter:
                 'status': status,
                 'resolution': source_info.get('resolution', 'legacy'),
             })
+        editor_open = False
+        try:
+            import popup_layout_editor
+            editor_open = popup_layout_editor.get_layout_editor().is_open
+        except Exception:
+            editor_open = False
         return {
             'update': update,
             'monitoring': bool(self.app.monitoring),
             'targets': targets,
-            'position': cfg.get('position', '右下'),
+            'position': cfg.get('position', '右上'),
+            'popup_scale': clamp_popup_scale(cfg.get('popup_scale', 1.0)),
+            'custom_anchor': normalize_custom_anchor(cfg.get('custom_anchor')),
+            'stack_mode': cfg.get('stack_mode', 'stack') if cfg.get('stack_mode') in _STACK_MODE else 'stack',
+            'enter_animation': cfg.get('enter_animation', 'slide') if cfg.get('enter_animation') in _ENTER_ANIMATION else 'slide',
+            'slide_direction': cfg.get('slide_direction', 'auto') if cfg.get('slide_direction') in _SLIDE_DIRECTION else 'auto',
+            'layout_editor_open': editor_open,
             'duration': cfg.get('duration', 5),
             'sound_enabled': cfg.get('sound_enabled', False),
             'pin_until_click': cfg.get('pin_until_click', False),
@@ -220,10 +250,76 @@ class SettingsBridgeAdapter:
             values = request.get('values')
             if not isinstance(values, dict) or not values or set(values) - _ALLOWED_KEYS:
                 raise ValueError('unsupported_settings')
+            cleaned = {}
             for key, value in values.items():
-                self._validate_setting(key, value)
-            self.app.cfg.update(values)
+                cleaned[key] = self._validate_setting(key, value)
+            self.app.cfg.update(cleaned)
             self.save_settings(self.app.cfg)
+            return self.snapshot()
+        if action == 'open_layout_editor':
+            import popup_layout_editor
+
+            def _on_editor_save(payload):
+                updates = {}
+                for k in ('position', 'popup_scale', 'custom_anchor'):
+                    if k in payload:
+                        updates[k] = self._validate_setting(k, payload[k])
+                self.app.cfg.update(updates)
+                self.save_settings(self.app.cfg)
+
+            popup_layout_editor.get_layout_editor().open(
+                self.app.cfg, on_save=_on_editor_save
+            )
+            return self.snapshot()
+        if action == 'preview_notifications':
+            s = dict(self.app.cfg)
+            lang = resolve_language(s.get('language', 'auto'))
+            is_en = lang.lower().startswith('en')
+            icon_path = None
+            for cand in (
+                os.path.join(_BASE, 'app.ico'),
+                os.path.join(_BASE, 'assets', 'app.ico'),
+            ):
+                if os.path.isfile(cand):
+                    icon_path = cand
+                    break
+            samples = (
+                [
+                    ('Knock', 'Preview notification #1'),
+                    ('Knock', 'Preview notification #2 — checking layout & motion'),
+                ]
+                if is_en
+                else [
+                    ('Knock', '预览通知 1 · 位置与大小效果'),
+                    ('Knock', '预览通知 2 · 多条排布与入场动效'),
+                ]
+            )
+            dur = -1 if s.get('pin_until_click', False) else s.get('duration', 5)
+            common_kw = dict(
+                position=s.get('position', '右上'),
+                duration=dur,
+                sound=s.get('sound_enabled', False),
+                style=s.get('banner_style', 'light'),
+                rounded=s.get('banner_rounded', True),
+                icon_char='K',
+                icon_path=icon_path,
+                icon_color='#0067C0',
+                proc_name=None,
+                popup_scale=s.get('popup_scale', 1.0),
+                custom_anchor=s.get('custom_anchor'),
+                stack_mode=s.get('stack_mode', 'stack'),
+                enter_animation=s.get('enter_animation', 'slide'),
+                slide_direction=s.get('slide_direction', 'auto'),
+            )
+            popup.show_popup(samples[0][0], samples[0][1], **common_kw)
+
+            def _second():
+                time.sleep(0.36)
+                second_kw = dict(common_kw)
+                second_kw['sound'] = False
+                popup.show_popup(samples[1][0], samples[1][1], **second_kw)
+
+            threading.Thread(target=_second, daemon=True, name='popup-preview-2').start()
             return self.snapshot()
         if action == 'add_app':
             from app_registration import resolve_app_file
@@ -433,11 +529,16 @@ class SettingsBridgeAdapter:
         if action == 'test_notification':
             s = self.app.cfg
             popup.show_popup('Knock', resolve_popup_message(s.get('custom_message'), lang=s.get('language', 'auto')),
-                             s.get('position', '右下'),
+                             s.get('position', '右上'),
                              -1 if s.get('pin_until_click', False) else s.get('duration', 5),
                              s.get('sound_enabled', False),
                              style=s.get('banner_style', 'light'),
-                             rounded=s.get('banner_rounded', True), proc_name=None)
+                             rounded=s.get('banner_rounded', True), proc_name=None,
+                             popup_scale=s.get('popup_scale', 1.0),
+                             custom_anchor=s.get('custom_anchor'),
+                             stack_mode=s.get('stack_mode', 'stack'),
+                             enter_animation=s.get('enter_animation', 'slide'),
+                             slide_direction=s.get('slide_direction', 'auto'))
             return self.snapshot()
         raise ValueError('unknown_action')
 
@@ -460,14 +561,49 @@ class SettingsBridgeAdapter:
 
     def _validate_setting(self, key, value):
         if key == 'position':
-            if value not in _POSITION: raise ValueError('invalid_position')
-        elif key == 'duration':
-            if type(value) is not int or not 1 <= value <= 10: raise ValueError('invalid_duration')
-        elif key in ('sound_enabled','pin_until_click','dnd_enabled'):
+            if value not in _POSITION:
+                raise ValueError('invalid_position')
+            return value
+        if key == 'popup_scale':
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError('invalid_popup_scale')
+            v = float(value)
+            if v != v or not (MIN_POPUP_SCALE <= v <= MAX_POPUP_SCALE):
+                raise ValueError('invalid_popup_scale')
+            return round(v, 2)
+        if key == 'custom_anchor':
+            if value is None:
+                return None
+            norm = normalize_custom_anchor(value)
+            if norm is None:
+                raise ValueError('invalid_custom_anchor')
+            return norm
+        if key == 'stack_mode':
+            if value not in _STACK_MODE:
+                raise ValueError('invalid_stack_mode')
+            return value
+        if key == 'enter_animation':
+            if value not in _ENTER_ANIMATION:
+                raise ValueError('invalid_enter_animation')
+            return value
+        if key == 'slide_direction':
+            if value not in _SLIDE_DIRECTION:
+                raise ValueError('invalid_slide_direction')
+            return value
+        if key == 'duration':
+            if type(value) is not int or not 1 <= value <= 10:
+                raise ValueError('invalid_duration')
+            return value
+        if key in ('sound_enabled', 'pin_until_click', 'dnd_enabled'):
             self._boolean(value)
-        elif key in ('dnd_start','dnd_end'):
-            if not isinstance(value,str) or not _VALID_TIME.fullmatch(value): raise ValueError('invalid_time')
-        elif key == 'dnd_days':
-            if (not isinstance(value,list) or len(value) != len(set(map(repr, value))) or
+            return value
+        if key in ('dnd_start', 'dnd_end'):
+            if not isinstance(value, str) or not _VALID_TIME.fullmatch(value):
+                raise ValueError('invalid_time')
+            return value
+        if key == 'dnd_days':
+            if (not isinstance(value, list) or len(value) != len(set(map(repr, value))) or
                 any(type(x) is not int or not 0 <= x <= 6 for x in value)):
                 raise ValueError('invalid_days')
+            return value
+        return value

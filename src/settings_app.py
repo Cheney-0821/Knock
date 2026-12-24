@@ -916,7 +916,7 @@ class SettingsApp(MonitorCoreMixin):
                  fg=C_TEXT, bg=C_CARD).pack(anchor="w", pady=(0, 4))
         self.pos_cb = ttk.Combobox(c1, values=["左上","右上","左下","右下"],
                                     state="readonly", font=("Microsoft YaHei", 11), width=10)
-        self.pos_cb.set(self.cfg.get("position", "右下"))
+        self.pos_cb.set(self.cfg.get("position", "右上"))
         self.pos_cb.pack(anchor="w")
         self.pos_cb.bind("<<ComboboxSelected>>", lambda e: self._setting_changed())
         tk.Frame(c1, bg=C_DIVIDER, height=1).pack(fill="x", pady=12)
@@ -1516,7 +1516,7 @@ class SettingsApp(MonitorCoreMixin):
         # ---- 简介 ----
         self._help_section(p, "简介",
             "Knock 实时监测微信、QQ、企业微信、钉钉、飞书等聊天软件的新消息"
-            "提示音，在桌面自定义位置（默认右下角）弹出横幅通知，确保你不会错过"
+            "提示音，在桌面自定义位置（默认右上角）弹出横幅通知，确保你不会错过"
             "重要消息——即使软件在后台或最小化。")
 
         # ---- 工作原理 ----

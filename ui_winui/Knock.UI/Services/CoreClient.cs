@@ -97,7 +97,13 @@ public sealed class CoreSnapshot
     [JsonPropertyName("diagnostic_bundle_path")] public string? DiagnosticBundlePath { get; set; }
     [JsonPropertyName("monitoring")] public bool Monitoring { get; set; }
     [JsonPropertyName("targets")] public System.Collections.Generic.List<CoreApp> Targets { get; set; } = new();
-    [JsonPropertyName("position")] public string Position { get; set; } = "右下";
+    [JsonPropertyName("position")] public string Position { get; set; } = "右上";
+    [JsonPropertyName("popup_scale")] public double PopupScale { get; set; } = 1.0;
+    [JsonPropertyName("custom_anchor")] public CoreCustomAnchor? CustomAnchor { get; set; }
+    [JsonPropertyName("stack_mode")] public string StackMode { get; set; } = "stack";
+    [JsonPropertyName("enter_animation")] public string EnterAnimation { get; set; } = "slide";
+    [JsonPropertyName("slide_direction")] public string SlideDirection { get; set; } = "auto";
+    [JsonPropertyName("layout_editor_open")] public bool LayoutEditorOpen { get; set; }
     [JsonPropertyName("duration")] public int Duration { get; set; } = 5;
     [JsonPropertyName("sound_enabled")] public bool SoundEnabled { get; set; }
     [JsonPropertyName("pin_until_click")] public bool PinUntilClick { get; set; }
@@ -109,6 +115,13 @@ public sealed class CoreSnapshot
     [JsonPropertyName("resolved_language")] public string ResolvedLanguage { get; set; } = "";
     [JsonPropertyName("running_apps")] public System.Collections.Generic.List<CoreRunningApp>? RunningApps { get; set; }
     [JsonPropertyName("resolved_candidate")] public CoreResolvedCandidate? ResolvedCandidate { get; set; }
+}
+
+public sealed class CoreCustomAnchor
+{
+    [JsonPropertyName("monitor")] public string Monitor { get; set; } = "";
+    [JsonPropertyName("rel_x")] public double RelX { get; set; }
+    [JsonPropertyName("rel_y")] public double RelY { get; set; }
 }
 
 public sealed class CoreRunningApp

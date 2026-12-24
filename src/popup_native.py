@@ -27,6 +27,7 @@ Native Win32 layered popup backend — v1.4.7 Phase 1A
 import collections
 import ctypes
 import ctypes.wintypes as wt
+import math
 import threading
 import time
 
@@ -61,6 +62,8 @@ AC_SRC_ALPHA            = 0x01
 
 SPI_GETWORKAREA         = 0x0030
 MONITOR_DEFAULTTOPRIMARY = 0x00000001
+MONITOR_DEFAULTTONEAREST = 0x00000002
+MONITORINFOF_PRIMARY     = 0x00000001
 MDT_EFFECTIVE_DPI       = 0
 BI_RGB                  = 0
 DIB_RGB_COLORS          = 0
@@ -73,6 +76,11 @@ FADE_TIMER_ID           = 3
 SLIDE_DURATION_MS       = 180
 SLIDE_TICK_MS           = 10
 SLIDE_OFFSCREEN_GAP     = 60
+FADE_IN_DURATION_MS     = 320
+POP_DURATION_MS         = 340
+POP_START_SCALE         = 0.80
+POP_SPRING_ZETA         = 0.42
+POP_SPRING_OMEGA        = 10.0
 
 FADE_DURATION_MS        = 180
 FADE_TICK_MS            = 10
@@ -84,6 +92,7 @@ MAX_VISIBLE_POPUPS      = 3
 MAX_PENDING_POPUPS      = 3  # capped pending requests during bursts
 STACK_GAP_X             = 12
 STACK_GAP_Y             = 12
+LIST_GAP_Y              = 10
 TOP_MARGIN_DIP          = 64
 SIDE_MARGIN_DIP         = 56
 
@@ -138,6 +147,12 @@ class RECT(ctypes.Structure):
 class MONITORINFO(ctypes.Structure):
     _fields_ = [("cbSize", DWORD), ("rcMonitor", RECT),
                 ("rcWork", RECT), ("dwFlags", DWORD)]
+
+
+class MONITORINFOEXW(ctypes.Structure):
+    _fields_ = [("cbSize", DWORD), ("rcMonitor", RECT),
+                ("rcWork", RECT), ("dwFlags", DWORD),
+                ("szDevice", ctypes.c_wchar * 32)]
 
 
 class MSG(ctypes.Structure):
@@ -287,7 +302,10 @@ user32.SystemParametersInfoW.argtypes = [UINT, UINT, LPVOID, UINT]
 user32.MonitorFromPoint.restype = HANDLE
 user32.MonitorFromPoint.argtypes = [POINT, DWORD]
 user32.GetMonitorInfoW.restype = BOOL
-user32.GetMonitorInfoW.argtypes = [HANDLE, ctypes.POINTER(MONITORINFO)]
+user32.GetMonitorInfoW.argtypes = [HANDLE, LPVOID]
+MONITORENUMPROC = ctypes.WINFUNCTYPE(BOOL, HANDLE, HDC, ctypes.POINTER(RECT), LPARAM)
+user32.EnumDisplayMonitors.restype = BOOL
+user32.EnumDisplayMonitors.argtypes = [HDC, ctypes.POINTER(RECT), MONITORENUMPROC, LPARAM]
 user32.GetSystemMetrics.restype = ctypes.c_int
 user32.GetSystemMetrics.argtypes = [ctypes.c_int]
 
@@ -360,28 +378,104 @@ def to_bgra_premultiplied(img):
     UpdateLayeredWindow + AC_SRC_ALPHA 要求 premultiplied alpha:
         R' = R*A/255, G' = G*A/255, B' = B*A/255, A' = A
     内存顺序 B' G' R' A'。
-    premultiplication 全流程只发生在这里一次：渲染层使用 straight alpha。
+    使用 Pillow 原生 C 路径（RGBa -> BGRa），较纯 Python 循环快 15-30x。
     """
-    w, h = img.size
-    out = bytearray(w * h * 4)
-    off = 0
-    for r, g, b, a in img.get_flattened_data():
-        out[off]     = b * a // 255
-        out[off + 1] = g * a // 255
-        out[off + 2] = r * a // 255
-        out[off + 3] = a
-        off += 4
-    return bytes(out)
+    pm = img if img.mode == "RGBa" else img.convert("RGBa")
+    return pm.tobytes("raw", "BGRa")
 
 
-def _monitor_geometry():
-    """Return the PRIMARY monitor's work rectangle and its effective DPI scale.
+def _dpi_scale_for_monitor(hmon):
+    dpi_x, dpi_y = UINT(96), UINT(96)
+    if _shcore is not None and hmon:
+        try:
+            status = _shcore.GetDpiForMonitor(
+                hmon, MDT_EFFECTIVE_DPI, ctypes.byref(dpi_x), ctypes.byref(dpi_y)
+            )
+            if status != 0 or not dpi_x.value:
+                dpi_x = UINT(96)
+        except (OSError, AttributeError):
+            dpi_x = UINT(96)
+    return max(1.0, dpi_x.value / 96.0)
 
-    Windows places the primary display's virtual origin at (0, 0). Always
-    anchor notifications there, regardless of foreground window or cursor.
-    MONITOR_DEFAULTTOPRIMARY keeps a safe fallback if the origin is invalid.
-    Re-evaluated after the current popup group finishes.
+
+def enumerate_monitors():
+    """Return list of active Windows displays with work rect, monitor rect, device name, and DPI scale."""
+    monitors = []
+
+    def _cb(hmon, _hdc, _lprc, _data):
+        info = MONITORINFOEXW()
+        info.cbSize = ctypes.sizeof(MONITORINFOEXW)
+        if user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
+            wa = info.rcWork
+            mr = info.rcMonitor
+            monitors.append({
+                "device": (info.szDevice or "").strip(),
+                "primary": bool(info.dwFlags & MONITORINFOF_PRIMARY),
+                "work_rect": (wa.left, wa.top, wa.right, wa.bottom),
+                "monitor_rect": (mr.left, mr.top, mr.right, mr.bottom),
+                "scale": _dpi_scale_for_monitor(hmon),
+            })
+        return 1
+
+    try:
+        cb = MONITORENUMPROC(_cb)
+        user32.EnumDisplayMonitors(None, None, cb, 0)
+    except Exception:
+        pass
+    if not monitors:
+        work_rect, scale = _monitor_geometry()
+        monitors.append({
+            "device": "",
+            "primary": True,
+            "work_rect": work_rect,
+            "monitor_rect": work_rect,
+            "scale": scale,
+        })
+    return monitors
+
+
+def get_monitor_info_at_point(x, y):
+    """Return monitor dict for the display nearest to virtual screen point (x, y)."""
+    try:
+        hmon = user32.MonitorFromPoint(POINT(int(x), int(y)), MONITOR_DEFAULTTONEAREST)
+        if hmon:
+            info = MONITORINFOEXW()
+            info.cbSize = ctypes.sizeof(MONITORINFOEXW)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
+                wa = info.rcWork
+                mr = info.rcMonitor
+                return {
+                    "device": (info.szDevice or "").strip(),
+                    "primary": bool(info.dwFlags & MONITORINFOF_PRIMARY),
+                    "work_rect": (wa.left, wa.top, wa.right, wa.bottom),
+                    "monitor_rect": (mr.left, mr.top, mr.right, mr.bottom),
+                    "scale": _dpi_scale_for_monitor(hmon),
+                }
+    except Exception:
+        pass
+    work_rect, scale = _monitor_geometry()
+    return {
+        "device": "",
+        "primary": True,
+        "work_rect": work_rect,
+        "monitor_rect": work_rect,
+        "scale": scale,
+    }
+
+
+def _monitor_geometry(target_device=None):
+    """Return target monitor's (work_rect, effective DPI scale), defaulting to PRIMARY display.
+
+    When target_device is provided (e.g. '\\\\.\\DISPLAY2' from custom_anchor) and
+    matches an active monitor, returns that monitor; otherwise safely falls back
+    to the primary monitor so unplugging a secondary screen never loses popups.
     """
+    if isinstance(target_device, str) and target_device.strip():
+        want = target_device.strip().casefold()
+        for mon_info in enumerate_monitors():
+            if mon_info["device"].casefold() == want:
+                return mon_info["work_rect"], mon_info["scale"]
+
     rect = RECT()
     mon = user32.MonitorFromPoint(POINT(0, 0), MONITOR_DEFAULTTOPRIMARY)
     if mon:
@@ -415,19 +509,65 @@ def get_primary_dpi_scale():
         return 1.0
 
 
-def _position_xy(position, win_w, win_h, card, work_rect, scale):
+def get_target_monitor_geometry(position="右上", custom_anchor=None):
+    """Return (work_rect, dpi_scale) for the display where this notification will appear."""
+    target_device = None
+    if position == "自定义" and isinstance(custom_anchor, dict):
+        target_device = custom_anchor.get("monitor")
+    return _monitor_geometry(target_device=target_device)
+
+
+def _position_xy(position, win_w, win_h, card, work_rect, scale, *, custom_anchor=None):
     """Anchor the visible card, not its transparent shadow canvas."""
     from popup_stack_layout import anchor_position
     return anchor_position(position, win_w, win_h, card, work_rect, scale,
-                           side_margin=SIDE_MARGIN_DIP, top_margin=TOP_MARGIN_DIP)
+                           side_margin=SIDE_MARGIN_DIP, top_margin=TOP_MARGIN_DIP,
+                           custom_anchor=custom_anchor)
 
 
 def _slide_start_x(position, win_w, work_rect):
-    """Enter from the side of the selected monitor's work rectangle."""
+    """Legacy horizontal start-x helper retained for backward compatibility."""
     left, _, right, _ = work_rect
     if "右" in position:
         return right + SLIDE_OFFSCREEN_GAP
     return left - win_w - SLIDE_OFFSCREEN_GAP
+
+
+def _ease_out_cubic(progress):
+    t = max(0.0, min(float(progress), 1.0))
+    return 1.0 - (1.0 - t) ** 3
+
+
+def _fade_in_ease(progress):
+    """Smooth S-curve (cubic smoothstep) for calm in-place fade-in without initial flash."""
+    t = max(0.0, min(float(progress), 1.0))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _pop_spring_scale(progress):
+    """Underdamped spring curve for lively Q-bounce pop entrance.
+
+    Starts at POP_START_SCALE (0.80), overshoots gently to ~1.044 around t=0.35,
+    subtly rebounds to ~0.987, and settles smoothly to 1.000 at t=1.0.
+    """
+    t = max(0.0, min(float(progress), 1.0))
+    if t <= 0.0:
+        return POP_START_SCALE
+    if t >= 1.0:
+        return 1.0
+    zeta = POP_SPRING_ZETA
+    omega = POP_SPRING_OMEGA
+    root = math.sqrt(1.0 - zeta * zeta)
+    wd = omega * root
+    k = zeta / root
+
+    def _raw(x):
+        return 1.0 - math.exp(-zeta * omega * x) * (
+            math.cos(wd * x) + k * math.sin(wd * x)
+        )
+
+    eased = _raw(t) / _raw(1.0)
+    return POP_START_SCALE + (1.0 - POP_START_SCALE) * eased
 
 
 def _slide_x(start_x, final_x, progress):
@@ -496,8 +636,10 @@ class NativePopupBackend:
 
     # ---------------- 公共 API ----------------
 
-    def show(self, image, duration_ms, position="右下", card_rect=None,
-             on_click=None, on_status=None, shadow_image=None):
+    def show(self, image, duration_ms, position="右上", card_rect=None,
+             on_click=None, on_status=None, shadow_image=None,
+             custom_anchor=None, stack_mode="stack",
+             enter_animation="slide", slide_direction="auto"):
         """
         从任意线程调用。
         - 双层穿透模式（shadow_image 不为 None）：image 为仅卡片 RGBA 图（440x96），
@@ -535,6 +677,10 @@ class NativePopupBackend:
             "duration_ms": duration_ms,
             "position": position,
             "card_rect": card_rect,
+            "custom_anchor": custom_anchor,
+            "stack_mode": stack_mode if stack_mode in ("stack", "list") else "stack",
+            "enter_animation": enter_animation if enter_animation in ("slide", "fade", "pop") else "slide",
+            "slide_direction": slide_direction if slide_direction in ("auto", "top", "bottom", "left", "right") else "auto",
             "on_click": on_click,
             "on_status": on_status,
             "hdc": None, "hbmp": None, "old": None, "bits": None,
@@ -877,10 +1023,76 @@ class NativePopupBackend:
                 user32.DestroyWindow(hwnd)
                 return
 
+        if item.get("enter_animation") in ("fade", "pop") or item.get("fade_with_slide"):
+            item["current_x"] = item["final_x"]
+            item["current_y"] = item["final_y"]
+            if not self._update_window_alpha(hwnd, item, item.get("base_alpha", 255)):
+                user32.DestroyWindow(hwnd)
+                return
+
+        item.pop("pop_card_pm", None)
+        item.pop("pop_shadow_pm", None)
         item["slide_complete"] = True
 
         if not self._arm_dismiss_timer(hwnd, item):
             user32.DestroyWindow(hwnd)
+
+    def _upload_transient_frame(self, hwnd, img, dst_x, dst_y, alpha):
+        """Upload a transient resized frame for pop scale animation and free immediately."""
+        surface, _, _ = self._upload_layered_surface(hwnd, img, dst_x, dst_y, alpha=alpha)
+        if surface is None:
+            return False
+        hdc, hbmp, old, _ = surface
+        self._free_surface(hdc, hbmp, old)
+        return True
+
+    def _advance_pop(self, hwnd, item, progress):
+        factor = _pop_spring_scale(progress)
+        alpha_t = min(1.0, progress / 0.28)
+        alpha = max(1, min(255, int(round(item.get("base_alpha", 255) * _ease_out_cubic(alpha_t)))))
+
+        canvas_x = item["final_x"]
+        canvas_y = item["final_y"]
+        item["current_x"] = canvas_x
+        item["current_y"] = canvas_y
+
+        card_pm = item.get("pop_card_pm")
+        if card_pm is None:
+            card_pm = item["image"].convert("RGBa")
+            item["pop_card_pm"] = card_pm
+        card_w, card_h = card_pm.size
+        card_x, card_y = self._card_origin(item, canvas_x, canvas_y)
+        center_x = card_x + card_w * 0.5
+        center_y = card_y + card_h * 0.5
+
+        scaled_w = max(2, int(round(card_w * factor)))
+        scaled_h = max(2, int(round(card_h * factor)))
+        dst_cx = int(round(center_x - scaled_w * 0.5))
+        dst_cy = int(round(center_y - scaled_h * 0.5))
+
+        card_frame = card_pm.resize((scaled_w, scaled_h), Image.Resampling.BILINEAR)
+        if not self._upload_transient_frame(hwnd, card_frame, dst_cx, dst_cy, alpha):
+            return False
+
+        shadow_hwnd = item.get("shadow_hwnd")
+        shadow_img = item.get("shadow_image")
+        if shadow_hwnd and shadow_img is not None:
+            shadow_pm = item.get("pop_shadow_pm")
+            if shadow_pm is None:
+                shadow_pm = shadow_img.convert("RGBa")
+                item["pop_shadow_pm"] = shadow_pm
+            sw, sh = shadow_pm.size
+            s_scaled_w = max(2, int(round(sw * factor)))
+            s_scaled_h = max(2, int(round(sh * factor)))
+            pad_l, pad_t = item["card_rect"][0], item["card_rect"][1]
+            pivot_sx = (pad_l + card_w * 0.5) * factor
+            pivot_sy = (pad_t + card_h * 0.5) * factor
+            s_dst_x = int(round(center_x - pivot_sx))
+            s_dst_y = int(round(center_y - pivot_sy))
+            shadow_frame = shadow_pm.resize((s_scaled_w, s_scaled_h), Image.Resampling.BILINEAR)
+            if not self._upload_transient_frame(shadow_hwnd, shadow_frame, s_dst_x, s_dst_y, alpha):
+                return False
+        return True
 
     def _advance_slide(self, hwnd):
         item = self._windows.get(hwnd)
@@ -889,51 +1101,53 @@ class NativePopupBackend:
 
         started_at = item.get("slide_started_at")
         if started_at is None:
-            # Defensive only; normal creation initializes it before SetTimer.
             started_at = time.perf_counter()
             item["slide_started_at"] = started_at
 
-        elapsed_ms = (
-            time.perf_counter() - started_at
-        ) * 1000.0
-
-        progress = min(
-            max(elapsed_ms / SLIDE_DURATION_MS, 0.0),
-            1.0,
+        anim = item.get("enter_animation", "slide")
+        dur_ms = (
+            FADE_IN_DURATION_MS if anim == "fade"
+            else POP_DURATION_MS if anim == "pop"
+            else SLIDE_DURATION_MS
         )
+        elapsed_ms = (time.perf_counter() - started_at) * 1000.0
+        progress = min(max(elapsed_ms / dur_ms, 0.0), 1.0)
 
-        x = _slide_x(
-            item["slide_start_x"],
-            item["final_x"],
-            progress,
-        )
-        y = _slide_x(
-            item["slide_start_y"],
-            item["final_y"],
-            progress,
-        )
+        if anim == "fade":
+            alpha = int(round(item.get("base_alpha", 255) * _fade_in_ease(progress)))
+            item["current_x"] = item["final_x"]
+            item["current_y"] = item["final_y"]
+            if not self._update_window_alpha(hwnd, item, alpha):
+                self._finish_slide(hwnd, item, snap_to_final=True)
+                return
+            if progress >= 1.0:
+                self._finish_slide(hwnd, item, snap_to_final=False)
+            return
 
-        if not self._move_window(
-            hwnd,
-            x,
-            y,
-        ):
-            # Native already owns this notification.
-            # Preserve delivery by degrading to the final static position.
-            self._finish_slide(
-                hwnd,
-                item,
-                snap_to_final=True,
-            )
+        if anim == "pop":
+            if progress >= 1.0:
+                self._finish_slide(hwnd, item, snap_to_final=True)
+                return
+            if not self._advance_pop(hwnd, item, progress):
+                self._finish_slide(hwnd, item, snap_to_final=True)
+            return
+
+        x = _slide_x(item["slide_start_x"], item["final_x"], progress)
+        y = _slide_x(item["slide_start_y"], item["final_y"], progress)
+
+        if item.get("fade_with_slide"):
+            item["current_x"] = int(x)
+            item["current_y"] = int(y)
+            alpha = int(round(item.get("base_alpha", 255) * _ease_out_cubic(progress)))
+            if not self._update_window_alpha(hwnd, item, alpha):
+                self._finish_slide(hwnd, item, snap_to_final=True)
+                return
+        elif not self._move_window(hwnd, x, y):
+            self._finish_slide(hwnd, item, snap_to_final=True)
             return
 
         if progress >= 1.0:
-            # _slide_x(progress=1) already moved to exact final_x, final_y.
-            self._finish_slide(
-                hwnd,
-                item,
-                snap_to_final=False,
-            )
+            self._finish_slide(hwnd, item, snap_to_final=False)
 
     def _update_window_alpha(self, hwnd, item, alpha):
         alpha = max(0, min(int(alpha), 255))
@@ -1038,7 +1252,10 @@ class NativePopupBackend:
                 count - index - 1, position, scale,
                 gap_x=STACK_GAP_X, gap_y=STACK_GAP_Y,
                 work_rect=item["work_rect"],
-                image_size=item.get("canvas_size", item["image"].size))
+                image_size=item.get("canvas_size", item["image"].size),
+                card_rect=item.get("card_rect"),
+                stack_mode=item.get("stack_mode", "stack"),
+                list_gap=LIST_GAP_Y)
             # A new popup has its own entry slide; set final target only.
             item["final_x"], item["final_y"] = target_x, target_y
             if not item.get("slide_complete", False):
@@ -1123,7 +1340,7 @@ class NativePopupBackend:
             pass
 
     @staticmethod
-    def _upload_layered_surface(hwnd, img, dst_x, dst_y):
+    def _upload_layered_surface(hwnd, img, dst_x, dst_y, alpha=255):
         """Create 32-bit top-down premultiplied BGRA DIB and commit via UpdateLayeredWindow."""
         w, h = img.size
         bgra = to_bgra_premultiplied(img)
@@ -1163,7 +1380,7 @@ class NativePopupBackend:
         blend = BLENDFUNCTION()
         blend.BlendOp = AC_SRC_OVER
         blend.BlendFlags = 0
-        blend.SourceConstantAlpha = 255
+        blend.SourceConstantAlpha = max(0, min(255, int(alpha)))
         blend.AlphaFormat = AC_SRC_ALPHA
 
         ok = user32.UpdateLayeredWindow(
@@ -1193,26 +1410,52 @@ class NativePopupBackend:
             pass
 
     def _create_window(self, item):
+        from popup_stack_layout import resolve_slide_direction, slide_start_xy
+
         img = item["image"]
         shadow_img = item.get("shadow_image")
         win_w, win_h = item.get("canvas_size", img.size)
-        if self._placement is None:
-            self._placement = _monitor_geometry()
-        work_rect, scale = self._placement
-        base_x, base_y = _position_xy(item["position"], win_w, win_h,
-                                     item["card_rect"], work_rect, scale)
+        custom_anchor = item.get("custom_anchor")
+        target_dev = (
+            custom_anchor.get("monitor", "")
+            if item["position"] == "自定义" and isinstance(custom_anchor, dict)
+            else ""
+        )
+        if self._placement is None or self._placement[0] != target_dev:
+            work_rect, scale = get_target_monitor_geometry(item["position"], custom_anchor)
+            self._placement = (target_dev, work_rect, scale)
+        else:
+            _, work_rect, scale = self._placement
+
+        base_x, base_y = _position_xy(
+            item["position"], win_w, win_h, item["card_rect"], work_rect, scale,
+            custom_anchor=custom_anchor,
+        )
         item["base_x"], item["base_y"] = base_x, base_y
         item["work_rect"], item["placement_scale"] = work_rect, scale
 
         # Latest goes to main slot; existing popups will reflow to rear slots.
         final_x, final_y = base_x, base_y
-        # New notification always comes from the side; do not reuse an older
-        # card's current position or the new card may appear instantaneously.
-        start_x = _slide_start_x(item["position"], win_w, work_rect)
-        start_y = final_y
+        anim = item.get("enter_animation", "slide")
+        if anim in ("fade", "pop"):
+            start_x, start_y = final_x, final_y
+            fade_with_slide = False
+            initial_alpha = 0
+        else:
+            direction = resolve_slide_direction(
+                item["position"], item.get("slide_direction", "auto"),
+                final_x, final_y, item["card_rect"], work_rect,
+            )
+            start_x, start_y, fade_with_slide = slide_start_xy(
+                final_x, final_y, direction, win_w, win_h,
+                item["card_rect"], work_rect, scale,
+                offscreen_gap=SLIDE_OFFSCREEN_GAP,
+            )
+            initial_alpha = 0 if fade_with_slide else 255
 
         item["slide_start_x"] = start_x
         item["slide_start_y"] = start_y
+        item["fade_with_slide"] = fade_with_slide
         item["final_x"] = final_x
         item["final_y"] = final_y
         item["current_x"] = start_x
@@ -1223,6 +1466,10 @@ class NativePopupBackend:
         item["slide_complete"] = False
         item["fade_started_at"] = None
         item["fade_complete"] = False
+        if anim == "pop":
+            item["pop_card_pm"] = img.convert("RGBa")
+            if shadow_img is not None:
+                item["pop_shadow_pm"] = shadow_img.convert("RGBa")
 
         hinst = kernel32.GetModuleHandleW(None)
         ex_style = (WS_EX_LAYERED | WS_EX_TOPMOST
@@ -1245,7 +1492,7 @@ class NativePopupBackend:
                 self._notify_status(item, "popup_native_window_failed", error_code)
                 return
             surface, error_code, stage = self._upload_layered_surface(
-                shadow_hwnd, shadow_img, start_x, start_y)
+                shadow_hwnd, shadow_img, start_x, start_y, alpha=initial_alpha)
             if surface is None:
                 print(f"[popup_native] {stage}(shadow) FAILED err={error_code}")
                 self._notify_status(item, "popup_native_window_failed", error_code)
@@ -1280,12 +1527,8 @@ class NativePopupBackend:
                 item["shadow_hwnd"] = item["shadow_hdc"] = item["shadow_hbmp"] = item["shadow_old"] = item["shadow_bits"] = None
             return
 
-
-
-
-
         surface, error_code, stage = self._upload_layered_surface(
-            hwnd, img, card_x, card_y)
+            hwnd, img, card_x, card_y, alpha=initial_alpha)
         if surface is None:
             print(f"[popup_native] {stage} FAILED err={error_code}")
             self._notify_status(item, "popup_native_window_failed", error_code)
@@ -1373,3 +1616,5 @@ class NativePopupBackend:
             self._reflow_stack()
         self._free_surface(item.get("hdc"), item.get("hbmp"), item.get("old"))
         item["hdc"] = item["hbmp"] = item["old"] = item["bits"] = None
+        item.pop("pop_card_pm", None)
+        item.pop("pop_shadow_pm", None)

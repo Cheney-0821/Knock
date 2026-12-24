@@ -438,7 +438,7 @@ class MonitorCoreMixin:
         la = {}; lv = {}; th = 0.01  # 冷却/每会话音量记录（跨循环保持）
         while self.monitoring and token == self._monitor_generation:
             s = load_settings()
-            pos = s.get("position", "右下"); dur = s.get("duration", 5)
+            pos = s.get("position", "右上"); dur = s.get("duration", 5)
             cd = s.get("cooldown", 3); sound = s.get("sound_enabled", True)
             from i18n import resolve_popup_message
             pin = s.get("pin_until_click", False)
@@ -517,6 +517,11 @@ class MonitorCoreMixin:
                                     icon_path=icons.get(app),
                                     icon_color=ico_colors.get(app),
                                     proc_name=proc,
+                                    popup_scale=s.get("popup_scale", 1.0),
+                                    custom_anchor=s.get("custom_anchor"),
+                                    stack_mode=s.get("stack_mode", "stack"),
+                                    enter_animation=s.get("enter_animation", "slide"),
+                                    slide_direction=s.get("slide_direction", "auto"),
                                     diagnostic_callback=lambda event, code=None, _app=app, _proc=proc: self._record_diagnostic_event(
                                         event, app=_app, process=_proc, code=code,
                                     ),
