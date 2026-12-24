@@ -39,7 +39,7 @@
                 <Expander x:Name="GlassExpander"
                           HorizontalAlignment="Stretch"
                           HorizontalContentAlignment="Stretch"
-                          IsExpanded="True"
+                          IsExpanded="False"
                           Padding="16,12">
                     <Expander.Header>
                         <Grid ColumnSpacing="16" Margin="0,6">
@@ -134,14 +134,14 @@
                     </ComboBox>
                 </controls:LocalSettingsCard>
 
-                <controls:LocalSettingsCard x:Name="EnterAnimationCard" HeaderIconGlyph="&#xE945;" Header="入场动画"
-                                            Description="选择通知出现时的动画风格">
+                <controls:LocalSettingsCard x:Name="EnterAnimationCard" HeaderIconGlyph="&#xE945;" Header="出入场动画"
+                                            Description="选择通知出现与消失时的动画风格">
                     <ComboBox x:Name="EnterAnimationCombo" MinWidth="154"
-                              AutomationProperties.Name="弹窗入场动画"
+                              AutomationProperties.Name="弹窗出入场动画"
                               SelectionChanged="EnterAnimationCombo_SelectionChanged">
-                        <ComboBoxItem x:Name="AnimSlideItem" Content="边缘滑入" />
-                        <ComboBoxItem x:Name="AnimFadeItem" Content="原地淡入" />
-                        <ComboBoxItem x:Name="AnimPopItem" Content="轻弹弹出" />
+                        <ComboBoxItem x:Name="AnimSlideItem" Content="滑入" />
+                        <ComboBoxItem x:Name="AnimFadeItem" Content="淡入" />
+                        <ComboBoxItem x:Name="AnimPopItem" Content="弹出" />
                     </ComboBox>
                 </controls:LocalSettingsCard>
 

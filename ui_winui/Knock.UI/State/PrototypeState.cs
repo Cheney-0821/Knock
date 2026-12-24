@@ -17,12 +17,12 @@ public sealed class PrototypeState
     public string Position { get; private set; } = "右上";
     public double PopupScale { get; private set; } = 1.0;
     public CoreCustomAnchor? CustomAnchor { get; private set; }
-    public string StackMode { get; private set; } = "stack";
-    public string EnterAnimation { get; private set; } = "slide";
+    public string StackMode { get; private set; } = "list";
+    public string EnterAnimation { get; private set; } = "pop";
     public string SlideDirection { get; private set; } = "auto";
     public string PopupTemplate { get; private set; } = "macos";
     public bool PopupTranslucent { get; private set; } = true;
-    public int PopupBlurOpacity { get; private set; } = 50;
+    public int PopupBlurOpacity { get; private set; } = 30;
     public string BannerStyle { get; private set; } = "auto";
     public bool LayoutEditorOpen { get; private set; }
     public int DurationSeconds { get; private set; } = 5;
@@ -55,18 +55,17 @@ public sealed class PrototypeState
             };
             PopupScale = Math.Clamp(snapshot.PopupScale <= 0 ? 1.0 : snapshot.PopupScale, 0.75, 1.35);
             CustomAnchor = snapshot.CustomAnchor;
-            StackMode = snapshot.StackMode is "list" ? "list" : "stack";
-            EnterAnimation = snapshot.EnterAnimation is "fade" or "pop" ? snapshot.EnterAnimation : "slide";
+            StackMode = snapshot.StackMode is "stack" ? "stack" : "list";
+            EnterAnimation = snapshot.EnterAnimation is "slide" or "fade" ? snapshot.EnterAnimation : "pop";
             SlideDirection = snapshot.SlideDirection is "top" or "bottom" or "left" or "right"
                 ? snapshot.SlideDirection : "auto";
             PopupTemplate = snapshot.PopupTemplate is "win11" ? "win11" : "macos";
             PopupTranslucent = snapshot.PopupTranslucent;
             PopupBlurOpacity = snapshot.PopupBlurOpacity switch
             {
-                <= 0 => 50,
-                <= 35 => 20,
-                >= 65 => 80,
-                _ => 50
+                <= 15 => 0,
+                >= 45 => 60,
+                _ => 30
             };
             BannerStyle = snapshot.BannerStyle is "light" or "dark" ? snapshot.BannerStyle : "auto";
             ThemeSelection = BannerStyle switch

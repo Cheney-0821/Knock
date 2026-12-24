@@ -100,12 +100,12 @@ public sealed class CoreSnapshot
     [JsonPropertyName("position")] public string Position { get; set; } = "右上";
     [JsonPropertyName("popup_scale")] public double PopupScale { get; set; } = 1.0;
     [JsonPropertyName("custom_anchor")] public CoreCustomAnchor? CustomAnchor { get; set; }
-    [JsonPropertyName("stack_mode")] public string StackMode { get; set; } = "stack";
-    [JsonPropertyName("enter_animation")] public string EnterAnimation { get; set; } = "slide";
+    [JsonPropertyName("stack_mode")] public string StackMode { get; set; } = "list";
+    [JsonPropertyName("enter_animation")] public string EnterAnimation { get; set; } = "pop";
     [JsonPropertyName("slide_direction")] public string SlideDirection { get; set; } = "auto";
     [JsonPropertyName("popup_template")] public string PopupTemplate { get; set; } = "macos";
     [JsonPropertyName("popup_translucent")] public bool PopupTranslucent { get; set; } = true;
-    [JsonPropertyName("popup_blur_opacity")] public int PopupBlurOpacity { get; set; } = 50;
+    [JsonPropertyName("popup_blur_opacity")] public int PopupBlurOpacity { get; set; } = 30;
     [JsonPropertyName("banner_style")] public string BannerStyle { get; set; } = "auto";
     [JsonPropertyName("layout_editor_open")] public bool LayoutEditorOpen { get; set; }
     [JsonPropertyName("duration")] public int Duration { get; set; } = 5;

@@ -23,17 +23,17 @@ from PIL import Image, ImageEnhance, ImageFilter
 
 VALID_POPUP_TEMPLATES = ("macos", "win11")
 VALID_BANNER_STYLES = ("auto", "light", "dark")
-VALID_BLUR_OPACITIES = (20, 50, 80)
-DEFAULT_BLUR_OPACITY = 50
+VALID_BLUR_OPACITIES = (0, 30, 60)
+DEFAULT_BLUR_OPACITY = 30
 
-# Calibrated frosted glass presets:
-#   20 -> 通透 (Light): airy crystal-clear frost
-#   50 -> 适中 (Balanced): native Win11/macOS sweet spot
-#   80 -> 柔和 (Soft): rich opaque-leaning frost
+# Calibrated frosted glass presets (verified on live Windows 11 desktop):
+#   0  -> 通透 (Light): pure crystal real-time blur (tint_alpha=1 preserves hit-test)
+#   30 -> 适中 (Balanced, default): clean native Win11/macOS sweet spot
+#   60 -> 柔和 (Soft): rich, calm opaque-leaning frost
 FROST_PRESETS: dict[int, dict[str, float | int]] = {
-    20: {"gpu_blur": 14.0, "cpu_blur": 11.0, "tint_alpha": 66},
-    50: {"gpu_blur": 20.0, "cpu_blur": 15.0, "tint_alpha": 134},
-    80: {"gpu_blur": 26.0, "cpu_blur": 19.0, "tint_alpha": 198},
+    0: {"gpu_blur": 10.0, "cpu_blur": 8.0, "tint_alpha": 1},
+    30: {"gpu_blur": 16.0, "cpu_blur": 12.2, "tint_alpha": 76},
+    60: {"gpu_blur": 22.0, "cpu_blur": 16.4, "tint_alpha": 153},
 }
 
 _BI_RGB = 0
@@ -56,7 +56,7 @@ def normalize_banner_style(value, default: str = "auto") -> str:
 
 
 def normalize_blur_opacity(value, default: int = DEFAULT_BLUR_OPACITY) -> int:
-    """Snap any numeric value to the nearest official frosted preset (20 / 50 / 80)."""
+    """Snap any numeric value to the nearest official frosted preset (0 / 30 / 60)."""
     if isinstance(value, bool):
         return default
     try:
@@ -129,8 +129,8 @@ def should_use_dark_glass(
         return True
     if not translucent or backdrop_luma is None:
         return False
-    preset = normalize_blur_opacity(blur_opacity)
-    threshold = 136.0 if preset <= 20 else (122.0 if preset <= 50 else 96.0)
+    pct = normalize_blur_opacity(blur_opacity)
+    threshold = max(72.0, 148.0 - 0.65 * pct)
     return float(backdrop_luma) < threshold
 
 

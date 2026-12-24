@@ -202,12 +202,31 @@ class TestBridgeAndNativeAnimations(unittest.TestCase):
     def test_default_position_and_pop_spring_overshoot(self):
         from core_settings import DEFAULTS
         self.assertEqual(DEFAULTS["position"], "右上")
+        self.assertEqual(DEFAULTS["stack_mode"], "list")
+        self.assertEqual(DEFAULTS["enter_animation"], "pop")
+        self.assertEqual(DEFAULTS["popup_template"], "macos")
+        self.assertTrue(DEFAULTS["popup_translucent"])
+        self.assertEqual(DEFAULTS["popup_blur_opacity"], 30)
         # Spring pop curve: starts below 1.0, overshoots above 1.03, lands cleanly at 1.0
         self.assertAlmostEqual(popup_native._pop_spring_scale(0.0), popup_native.POP_START_SCALE, places=4)
         self.assertAlmostEqual(popup_native._pop_spring_scale(1.0), 1.0, places=4)
         samples = [popup_native._pop_spring_scale(i / 40.0) for i in range(41)]
         self.assertGreater(max(samples), 1.03)
         self.assertLess(max(samples), 1.08)
+
+        # Mirrored Q-bounce pop-out curve: starts at 1.0, swells above 1.03, shrinks to POP_START_SCALE
+        self.assertAlmostEqual(popup_native._pop_exit_scale(0.0), 1.0, places=4)
+        self.assertAlmostEqual(popup_native._pop_exit_scale(1.0), popup_native.POP_START_SCALE, places=4)
+        exit_samples = [popup_native._pop_exit_scale(i / 40.0) for i in range(41)]
+        self.assertGreater(max(exit_samples), 1.03)
+        self.assertLess(max(exit_samples), 1.08)
+
+        # Slide-out curve is the exact time-reverse of slide-in
+        for p in (0.0, 0.25, 0.5, 0.75, 1.0):
+            self.assertEqual(
+                popup_native._slide_out_x(1000, 1400, p),
+                popup_native._slide_x(1400, 1000, 1.0 - p),
+            )
 
         # Fade-in S-curve: calm initial ramp (no flash), symmetric midpoint, clean 1.0 end
         self.assertEqual(popup_native._fade_in_ease(0.0), 0.0)
@@ -260,6 +279,14 @@ class TestBridgeAndNativeAnimations(unittest.TestCase):
             # List mode: all 3 popups have distinct non-overlapping vertical positions
             self.assertEqual(len(set(ys)), 3)
             self.assertGreaterEqual(abs(ys[0] - ys[1]), card_img.size[1])
+
+            # Trigger mirrored exit animations (slide-out, fade-out, Q-bounce pop-out) and verify clean teardown
+            for h in list(backend._stack):
+                backend._start_fade(h)
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline and backend._stack:
+                time.sleep(0.02)
+            self.assertEqual(len(backend._stack), 0)
         finally:
             backend.stop()
             if backend._thread is not None:

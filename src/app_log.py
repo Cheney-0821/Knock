@@ -19,10 +19,12 @@ _DIAG_FIELDS = {
     "meter_ok", "reason", "threshold", "cooldown_s", "result",
     "error_type", "session_count", "is_foreground", "duration_ms", "code",
     "monitoring", "target_enabled",
+    "template", "blur_mode", "blur_opacity", "dark_glass",
+    "animation", "stack_mode", "dpi_scale", "popup_scale",
 }
 _DIAG_REASONS = {
     "no_matching_session", "iid_unavailable", "meter_read_failed",
-    "cooldown", "do_not_disturb", "target_foreground",
+    "cooldown", "do_not_disturb", "fullscreen_active", "target_foreground",
     "popup_submission_failed", "audio_enumeration_failed",
     "first_sample_baseline", "session_discovered",
 }
@@ -30,6 +32,10 @@ _DIAG_RESULTS = {
     "native_accepted", "legacy_queued", "failed", "played",
     "disabled", "deferred", "not_attempted",
 }
+_DIAG_TEMPLATES = {"macos", "win11"}
+_DIAG_BLUR_MODES = {"gpu", "cpu_fallback", "solid"}
+_DIAG_ANIMATIONS = {"pop", "slide", "fade"}
+_DIAG_STACK_MODES = {"list", "stack"}
 
 
 def _now_text():
@@ -102,9 +108,27 @@ class AppLog:
             elif key in ("peak", "prev_peak", "threshold", "cooldown_s"):
                 if type(value) in (int, float) and 0.0 <= float(value) <= 3600.0:
                     safe[key] = round(float(value), 5)
-            elif key in ("meter_ok", "is_foreground", "monitoring", "target_enabled"):
+            elif key in ("meter_ok", "is_foreground", "monitoring", "target_enabled", "dark_glass"):
                 if type(value) is bool:
                     safe[key] = value
+            elif key == "template":
+                if isinstance(value, str) and value in _DIAG_TEMPLATES:
+                    safe[key] = value
+            elif key == "blur_mode":
+                if isinstance(value, str) and value in _DIAG_BLUR_MODES:
+                    safe[key] = value
+            elif key == "blur_opacity":
+                if type(value) is int and 0 <= value <= 100:
+                    safe[key] = value
+            elif key == "animation":
+                if isinstance(value, str) and value in _DIAG_ANIMATIONS:
+                    safe[key] = value
+            elif key == "stack_mode":
+                if isinstance(value, str) and value in _DIAG_STACK_MODES:
+                    safe[key] = value
+            elif key in ("dpi_scale", "popup_scale"):
+                if type(value) in (int, float) and 0.5 <= float(value) <= 5.0:
+                    safe[key] = round(float(value), 2)
         return safe
 
     def record_diagnostic(self, event, **fields):

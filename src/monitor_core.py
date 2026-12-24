@@ -757,25 +757,35 @@ class MonitorCoreMixin:
                                     proc_name=proc,
                                     popup_scale=s.get("popup_scale", 1.0),
                                     custom_anchor=s.get("custom_anchor"),
-                                    stack_mode=s.get("stack_mode", "stack"),
-                                    enter_animation=s.get("enter_animation", "slide"),
+                                    stack_mode=s.get("stack_mode", "list"),
+                                    enter_animation=s.get("enter_animation", "pop"),
                                     slide_direction=s.get("slide_direction", "auto"),
                                     template=s.get("popup_template", "macos"),
                                     translucent=s.get("popup_translucent", True),
-                                    blur_opacity=s.get("popup_blur_opacity", 50),
+                                    blur_opacity=s.get("popup_blur_opacity", 30),
                                     diagnostic_callback=lambda event, code=None, _app=app, _proc=proc: self._record_diagnostic_event(
                                         event, app=_app, process=_proc, code=code,
                                     ),
                                 )
+                                render_meta = {}
                                 if isinstance(popup_result, dict):
                                     submission = popup_result.get("submission", "failed")
                                     sound_result = popup_result.get("sound", "deferred")
+                                    raw_render = popup_result.get("render")
+                                    if isinstance(raw_render, dict):
+                                        for rkey in (
+                                            "template", "blur_mode", "blur_opacity",
+                                            "dark_glass", "animation", "stack_mode",
+                                            "dpi_scale", "popup_scale",
+                                        ):
+                                            if rkey in raw_render:
+                                                render_meta[rkey] = raw_render[rkey]
                                 else:
                                     submission = "legacy_queued" if popup_result is not False else "failed"
                                     sound_result = "deferred"
                                 self._record_diagnostic_event(
                                     "popup_result", app=app, process=proc,
-                                    result=submission,
+                                    result=submission, **render_meta,
                                 )
                                 self._record_diagnostic_event(
                                     "popup_sound_result", app=app, process=proc,

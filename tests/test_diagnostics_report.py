@@ -66,6 +66,56 @@ class DiagnosticsReportTests(unittest.TestCase):
             self.assertIn('code=119', events[-1])
             self.assertNotIn('code=99', '\n'.join(events))
 
+    def test_report_includes_sanitized_appearance_and_render_state_without_pii(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = build_diagnostic_report(
+                tmp, version="1.7.0", monitoring=True,
+                total_apps=2, enabled_apps=2, update_status="no_update",
+                appearance={
+                    "template": "win11",
+                    "banner_style": "auto",
+                    "effective_theme": "dark",
+                    "translucent": True,
+                    "blur_opacity": 30,
+                    "position": "自定义",
+                    "has_custom_anchor": True,
+                    "popup_scale": 1.15,
+                    "stack_mode": "list",
+                    "enter_animation": "pop",
+                    "slide_direction": "auto",
+                    "duration": 5,
+                    "pin_until_click": False,
+                    "sound_enabled": False,
+                    "dnd_enabled": True,
+                    # Untrusted / private fields must be dropped
+                    "custom_message": "SECRET_MSG",
+                    "monitor": r"\\.\DISPLAY_PRIVATE",
+                },
+                render_state={
+                    "native_enabled": True,
+                    "backend_alive": True,
+                    "gpu_blur_available": True,
+                    "last_render": {
+                        "template": "win11",
+                        "theme": "dark",
+                        "translucent": True,
+                        "blur_mode": "gpu",
+                        "blur_opacity": 30,
+                        "dark_glass": True,
+                        "animation": "pop",
+                        "dpi_scale": 1.5,
+                        "popup_scale": 1.15,
+                        "card_w": 628,
+                        "card_h": 162,
+                    },
+                },
+            )
+            self.assertIn("外观配置：样式=win11 主题=auto(dark) 磨砂=开(30%)", text)
+            self.assertIn("位置=自定义(已自定义) 缩放=115% 排布=list 动画=pop", text)
+            self.assertIn("渲染状态：原生弹窗=开 GPU实时模糊=可用 最近渲染=win11/gpu/30%/dark_glass=是/anim=pop/dpi=1.5/628x162", text)
+            self.assertNotIn("SECRET_MSG", text)
+            self.assertNotIn("DISPLAY_PRIVATE", text)
+
 
 if __name__ == '__main__':
     unittest.main()

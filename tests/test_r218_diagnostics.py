@@ -265,6 +265,71 @@ class AudioDiagnosticLogTests(unittest.TestCase):
                 long_ev = next(e for e in events if e.get("process") == "long.exe")
                 self.assertNotIn("app", long_ev)
 
+    def test_v170_fullscreen_reason_render_telemetry_and_manifest_sections(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
+            log = AppLog(tmp)
+            log.record_diagnostic(
+                "notification_suppressed", app="微信", process="Weixin.exe",
+                reason="fullscreen_active",
+            )
+            log.record_diagnostic(
+                "popup_gpu_blur_fallback", app="微信", process="Weixin.exe",
+            )
+            log.record_diagnostic(
+                "popup_result", app="微信", process="Weixin.exe",
+                result="native_accepted", template="macos", blur_mode="gpu",
+                blur_opacity=30, dark_glass=True, animation="pop",
+                stack_mode="list", dpi_scale=1.5, popup_scale=1.0,
+                window_title="SECRET_CHAT",
+            )
+            bundle = create_diagnostic_bundle(
+                tmp, version="1.7.0", monitoring=True, update_status="no_update",
+                targets=[{"display_name": "微信", "process_name": "Weixin.exe", "enabled": True}],
+                output_dir=out,
+                appearance={
+                    "template": "macos", "banner_style": "auto", "effective_theme": "light",
+                    "translucent": True, "blur_opacity": 30, "position": "右上",
+                    "has_custom_anchor": False, "popup_scale": 1.0, "stack_mode": "list",
+                    "enter_animation": "pop", "slide_direction": "auto",
+                    "custom_message": "SECRET_MSG",
+                },
+                render_state={
+                    "native_enabled": True, "backend_alive": True, "gpu_blur_available": True,
+                    "last_render": {
+                        "template": "macos", "theme": "light", "translucent": True,
+                        "blur_mode": "gpu", "blur_opacity": 30, "dark_glass": False,
+                        "animation": "pop", "dpi_scale": 1.5, "popup_scale": 1.0,
+                        "card_w": 660, "card_h": 144,
+                    },
+                },
+            )
+            with zipfile.ZipFile(bundle) as archive:
+                manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+                self.assertEqual(manifest["appearance"]["template"], "macos")
+                self.assertEqual(manifest["appearance"]["blur_opacity"], 30)
+                self.assertNotIn("custom_message", manifest["appearance"])
+                self.assertTrue(manifest["render_state"]["gpu_blur_available"])
+                self.assertEqual(manifest["render_state"]["last_render"]["blur_mode"], "gpu")
+
+                events = [json.loads(x) for x in archive.read("events/audio_diagnostics.jsonl").decode("utf-8").splitlines()]
+                self.assertEqual(
+                    ["notification_suppressed", "popup_gpu_blur_fallback", "popup_result"],
+                    [e["event"] for e in events],
+                )
+                self.assertEqual(events[0].get("reason"), "fullscreen_active")
+                self.assertEqual(events[2].get("blur_mode"), "gpu")
+                self.assertEqual(events[2].get("blur_opacity"), 30)
+                self.assertTrue(events[2].get("dark_glass"))
+                self.assertEqual(events[2].get("animation"), "pop")
+                self.assertEqual(events[2].get("dpi_scale"), 1.5)
+                self.assertNotIn("window_title", events[2])
+
+                report = archive.read("diagnostics.txt").decode("utf-8")
+                self.assertIn("外观配置：", report)
+                self.assertIn("渲染状态：", report)
+                self.assertNotIn("SECRET_MSG", report)
+                self.assertNotIn("SECRET_CHAT", report)
+
 
 if __name__ == "__main__":
     unittest.main()

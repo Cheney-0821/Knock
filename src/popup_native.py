@@ -48,6 +48,7 @@ WM_NCCREATE             = 0x0081
 WM_DESTROY              = 0x0002
 WM_TIMER                = 0x0113
 WM_MOUSEMOVE            = 0x0200
+WM_LBUTTONDOWN          = 0x0201
 WM_LBUTTONUP            = 0x0202
 WM_MOUSELEAVE           = 0x02A3
 WM_QUIT                 = 0x0012
@@ -78,10 +79,12 @@ SLIDE_TIMER_ID          = 2
 FADE_TIMER_ID           = 3
 
 SLIDE_DURATION_MS       = 180
+SLIDE_EXIT_DURATION_MS  = 180
 SLIDE_TICK_MS           = 10
 SLIDE_OFFSCREEN_GAP     = 60
 FADE_IN_DURATION_MS     = 320
 POP_DURATION_MS         = 340
+POP_EXIT_DURATION_MS    = 240
 POP_START_SCALE         = 0.80
 POP_SPRING_ZETA         = 0.42
 POP_SPRING_OMEGA        = 10.0
@@ -589,6 +592,26 @@ def _pop_spring_scale(progress):
     return POP_START_SCALE + (1.0 - POP_START_SCALE) * eased
 
 
+def _pop_exit_scale(progress):
+    """Q-bounce pop-out curve mirroring _pop_spring_scale.
+
+    Gently anticipates outward (1.000 -> 1.042 with zero-slope crest at t=0.30)
+    then snaps inward smoothly down to POP_START_SCALE (0.800) at t=1.0.
+    """
+    t = max(0.0, min(float(progress), 1.0))
+    if t <= 0.0:
+        return 1.0
+    if t >= 1.0:
+        return POP_START_SCALE
+    crest = 0.30
+    peak = 1.042
+    if t <= crest:
+        u = t / crest
+        return 1.0 + (peak - 1.0) * (1.0 - (1.0 - u) ** 2)
+    u = (t - crest) / (1.0 - crest)
+    return peak - (peak - POP_START_SCALE) * (u * u)
+
+
 def _slide_x(start_x, final_x, progress):
     """Quadratic ease-out position from normalized elapsed-time progress."""
     t = max(0.0, min(float(progress), 1.0))
@@ -602,6 +625,17 @@ def _slide_x(start_x, final_x, progress):
     return int(round(
         start_x + (final_x - start_x) * eased
     ))
+
+
+def _slide_out_x(start_x, end_x, progress):
+    """Quadratic ease-in position (exact time-reverse of _slide_x)."""
+    t = max(0.0, min(float(progress), 1.0))
+    if t <= 0.0:
+        return start_x
+    if t >= 1.0:
+        return end_x
+    eased = t * t
+    return int(round(start_x + (end_x - start_x) * eased))
 
 
 def _fade_alpha(progress):
@@ -918,7 +952,7 @@ class NativePopupBackend:
             )
         if msg == WM_SETCURSOR:
             item = self._windows.get(hwnd)
-            if item and item.get("hover_state") == "close":
+            if item and item.get("hover_state") in ("close", "close_pressed"):
                 user32.SetCursor(_hand_cursor)
             else:
                 user32.SetCursor(_arrow_cursor)
@@ -942,7 +976,10 @@ class NativePopupBackend:
                     lx -= cr_x
                     ly -= cr_y
                 in_close = self._point_in_close_rect(item, lx, ly)
-                next_state = "close" if in_close else ("card" if item.get("hover_shows_close") else "none")
+                if in_close:
+                    next_state = "close_pressed" if item.get("pressed_close") else "close"
+                else:
+                    next_state = "card" if item.get("hover_shows_close") else "none"
                 if next_state != item.get("hover_state", "none"):
                     self._apply_hover_state(hwnd, item, next_state)
             return 0
@@ -950,8 +987,25 @@ class NativePopupBackend:
             item = self._windows.get(hwnd)
             if item:
                 item["tracking_leave"] = False
+                item["pressed_close"] = False
                 if item.get("fade_started_at") is None and item.get("hover_state", "none") != "none":
                     self._apply_hover_state(hwnd, item, "none")
+            return 0
+        if msg == WM_LBUTTONDOWN:
+            item = self._windows.get(hwnd)
+            if item and item.get("fade_started_at") is None:
+                lx = ctypes.c_short(lparam & 0xFFFF).value
+                ly = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+                if item.get("shadow_image") is None:
+                    cr_x, cr_y = item.get("card_rect", (0, 0, 1, 1))[:2]
+                    lx -= cr_x
+                    ly -= cr_y
+                if self._point_in_close_rect(item, lx, ly):
+                    item["pressed_close"] = True
+                    if item.get("hover_state") != "close_pressed":
+                        self._apply_hover_state(hwnd, item, "close_pressed")
+                else:
+                    item["pressed_close"] = False
             return 0
         if msg == WM_LBUTTONUP:
             # 非阻塞点击路径：点关闭按钮仅淡出不激活软件；点卡片本体投递 click worker 并淡出。
@@ -963,8 +1017,16 @@ class NativePopupBackend:
                 cr_x, cr_y = item.get("card_rect", (0, 0, 1, 1))[:2]
                 lx -= cr_x
                 ly -= cr_y
-            clicked_close = bool(item and self._point_in_close_rect(item, lx, ly))
-            if clicked_close:
+            was_pressed_close = bool(item.pop("pressed_close", False)) if item else False
+            in_close = bool(item and self._point_in_close_rect(item, lx, ly))
+            if was_pressed_close and not in_close:
+                # User pressed on close button then dragged away to cancel.
+                if item and item.get("fade_started_at") is None:
+                    fallback_st = "card" if item.get("hover_shows_close") else "none"
+                    if item.get("hover_state") != fallback_st:
+                        self._apply_hover_state(hwnd, item, fallback_st)
+                return 0
+            if in_close:
                 if item is not None:
                     item["on_click"] = None
                 self._start_fade(hwnd)
@@ -1179,16 +1241,8 @@ class NativePopupBackend:
         self._free_surface(hdc, hbmp, old)
         return True
 
-    def _advance_pop(self, hwnd, item, progress):
-        factor = _pop_spring_scale(progress)
-        alpha_t = min(1.0, progress / 0.28)
-        alpha = max(1, min(255, int(round(item.get("base_alpha", 255) * _ease_out_cubic(alpha_t)))))
-
-        canvas_x = item["final_x"]
-        canvas_y = item["final_y"]
-        item["current_x"] = canvas_x
-        item["current_y"] = canvas_y
-
+    def _render_scaled_pop_frame(self, hwnd, item, canvas_x, canvas_y, factor, alpha):
+        """Render one centered scaled frame across card, GPU blur, and shadow layers."""
         card_pm = item.get("pop_card_pm")
         if card_pm is None:
             card_pm = item["image"].convert("RGBa")
@@ -1234,6 +1288,30 @@ class NativePopupBackend:
             if not self._upload_transient_frame(shadow_hwnd, shadow_frame, s_dst_x, s_dst_y, alpha):
                 return False
         return True
+
+    def _advance_pop(self, hwnd, item, progress):
+        factor = _pop_spring_scale(progress)
+        alpha_t = min(1.0, progress / 0.28)
+        alpha = max(1, min(255, int(round(item.get("base_alpha", 255) * _ease_out_cubic(alpha_t)))))
+
+        canvas_x = item["final_x"]
+        canvas_y = item["final_y"]
+        item["current_x"] = canvas_x
+        item["current_y"] = canvas_y
+        return self._render_scaled_pop_frame(hwnd, item, canvas_x, canvas_y, factor, alpha)
+
+    def _advance_pop_exit(self, hwnd, item, progress, base_alpha):
+        factor = _pop_exit_scale(progress)
+        if progress <= 0.28:
+            alpha = max(0, min(255, int(base_alpha)))
+        else:
+            au = min(1.0, (progress - 0.28) / 0.72)
+            alpha = max(0, min(255, int(round(base_alpha * (1.0 - au * au)))))
+        canvas_x = item.get("exit_from_x", item["final_x"])
+        canvas_y = item.get("exit_from_y", item["final_y"])
+        item["current_x"] = canvas_x
+        item["current_y"] = canvas_y
+        return self._render_scaled_pop_frame(hwnd, item, canvas_x, canvas_y, factor, alpha)
 
     def _advance_slide(self, hwnd):
         item = self._windows.get(hwnd)
@@ -1340,7 +1418,7 @@ class NativePopupBackend:
 
     def _apply_hover_state(self, hwnd, item, next_state: str):
         item["hover_state"] = next_state
-        user32.SetCursor(_hand_cursor if next_state == "close" else _arrow_cursor)
+        user32.SetCursor(_hand_cursor if next_state in ("close", "close_pressed") else _arrow_cursor)
         target_hdc = self._get_or_build_hover_hdc(item, next_state)
         if not target_hdc:
             return
@@ -1461,6 +1539,43 @@ class NativePopupBackend:
         item["fade_started_at"] = time.perf_counter()
         item["fade_complete"] = False
         item["fade_base_alpha"] = item.get("base_alpha", 255)
+
+        anim = item.get("enter_animation", "slide")
+        item["exit_animation"] = anim
+        cur_x = int(item.get("current_x", item["final_x"]))
+        cur_y = int(item.get("current_y", item["final_y"]))
+        item["exit_from_x"] = cur_x
+        item["exit_from_y"] = cur_y
+
+        if anim == "slide":
+            from popup_stack_layout import resolve_slide_direction, slide_start_xy
+            win_w, win_h = item.get("canvas_size", item["image"].size)
+            direction = item.get("resolved_slide_dir") or resolve_slide_direction(
+                item["position"], item.get("slide_direction", "auto"),
+                cur_x, cur_y, item["card_rect"], item["work_rect"],
+            )
+            to_x, to_y, exit_fade = slide_start_xy(
+                cur_x, cur_y, direction, win_w, win_h,
+                item["card_rect"], item["work_rect"], item["placement_scale"],
+                offscreen_gap=SLIDE_OFFSCREEN_GAP,
+            )
+            item["exit_to_x"] = to_x
+            item["exit_to_y"] = to_y
+            item["exit_fade_with_slide"] = exit_fade
+        elif anim == "pop":
+            active_img = item["image"]
+            st = item.get("hover_state", "none")
+            if st != "none" and callable(item.get("render_hover")):
+                try:
+                    h_img = item["render_hover"](st)
+                    if h_img is not None and h_img.size == active_img.size:
+                        active_img = h_img
+                except Exception:
+                    pass
+            item["pop_card_pm"] = active_img.convert("RGBa")
+            if item.get("shadow_image") is not None:
+                item["pop_shadow_pm"] = item["shadow_image"].convert("RGBa")
+
         if not user32.SetTimer(hwnd, FADE_TIMER_ID, FADE_TICK_MS, None):
             user32.DestroyWindow(hwnd)
 
@@ -1565,36 +1680,49 @@ class NativePopupBackend:
         if started_at is None:
             return
 
-        elapsed_ms = (
-            time.perf_counter() - started_at
-        ) * 1000.0
-
-        progress = min(
-            max(elapsed_ms / FADE_DURATION_MS, 0.0),
-            1.0,
+        anim = item.get("exit_animation", "fade")
+        dur_ms = (
+            SLIDE_EXIT_DURATION_MS if anim == "slide"
+            else POP_EXIT_DURATION_MS if anim == "pop"
+            else FADE_DURATION_MS
         )
-
-        fade_factor = _fade_alpha(progress)
-        base_alpha = item.get(
-            "fade_base_alpha",
-            item.get("base_alpha", 255),
-        )
-        alpha = int(round(
-            base_alpha * fade_factor / 255.0
-        ))
-
-        if not self._update_window_alpha(
-            hwnd,
-            item,
-            alpha,
-        ):
-            user32.DestroyWindow(hwnd)
-            return
+        elapsed_ms = (time.perf_counter() - started_at) * 1000.0
+        progress = min(max(elapsed_ms / dur_ms, 0.0), 1.0)
 
         if progress >= 1.0:
             item["fade_complete"] = True
             user32.KillTimer(hwnd, FADE_TIMER_ID)
             user32.DestroyWindow(hwnd)
+            return
+
+        base_alpha = item.get("fade_base_alpha", item.get("base_alpha", 255))
+
+        if anim == "slide":
+            x = _slide_out_x(item["exit_from_x"], item["exit_to_x"], progress)
+            y = _slide_out_x(item["exit_from_y"], item["exit_to_y"], progress)
+            if item.get("exit_fade_with_slide"):
+                item["current_x"] = int(x)
+                item["current_y"] = int(y)
+                alpha = max(0, min(255, int(round(base_alpha * (1.0 - progress * progress)))))
+                if not self._update_window_alpha(hwnd, item, alpha, sync_blur_pos=True):
+                    user32.DestroyWindow(hwnd)
+                    return
+            else:
+                if not self._move_window(hwnd, x, y):
+                    user32.DestroyWindow(hwnd)
+                    return
+            return
+
+        if anim == "pop":
+            if not self._advance_pop_exit(hwnd, item, progress, base_alpha):
+                user32.DestroyWindow(hwnd)
+            return
+
+        fade_factor = _fade_alpha(progress)
+        alpha = int(round(base_alpha * fade_factor / 255.0))
+        if not self._update_window_alpha(hwnd, item, alpha):
+            user32.DestroyWindow(hwnd)
+            return
 
     @staticmethod
     def _notify_status(item, event, code=None):
@@ -1714,6 +1842,7 @@ class NativePopupBackend:
                 item["position"], item.get("slide_direction", "auto"),
                 final_x, final_y, item["card_rect"], work_rect,
             )
+            item["resolved_slide_dir"] = direction
             start_x, start_y, fade_with_slide = slide_start_xy(
                 final_x, final_y, direction, win_w, win_h,
                 item["card_rect"], work_rect, scale,
@@ -1891,8 +2020,6 @@ class NativePopupBackend:
         user32.KillTimer(hwnd, FADE_TIMER_ID)
         user32.KillTimer(hwnd, REFLOW_TIMER_ID)
 
-        self._stack[:] = [h for h in self._stack if h != hwnd]
-
         shadow_hwnd = item.get("shadow_hwnd")
         blur_surf = item.get("blur_surface")
         blur_hwnd = blur_surf.hwnd if blur_surf and blur_surf.hwnd else None
@@ -1914,6 +2041,8 @@ class NativePopupBackend:
         self._free_surface(item.get("shadow_hdc"), item.get("shadow_hbmp"),
                            item.get("shadow_old"))
         item["shadow_hdc"] = item["shadow_hbmp"] = item["shadow_old"] = item["shadow_bits"] = None
+
+        self._stack[:] = [h for h in self._stack if h != hwnd]
 
         # WM_DESTROY is synchronous with DestroyWindow, keep model consistent.
         if not self._stack:

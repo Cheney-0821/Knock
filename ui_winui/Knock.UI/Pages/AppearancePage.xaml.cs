@@ -13,7 +13,7 @@ namespace Knock.UI.Pages;
 public sealed partial class AppearancePage : Page, IBackendRefreshable
 {
     private static readonly string[] TemplateValues = ["macos", "win11"];
-    private static readonly int[] BlurOpacityValues = [20, 50, 80];
+    private static readonly int[] BlurOpacityValues = [0, 30, 60];
     private static readonly string[] PositionValues = ["左上", "顶部", "右上", "左下", "底部", "右下", "自定义"];
     private static readonly string[] StackModeValues = ["stack", "list"];
     private static readonly string[] AnimationValues = ["slide", "fade", "pop"];
@@ -46,9 +46,8 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
         PopupTemplateCombo.SelectedIndex = tmplIdx;
 
         TranslucentToggle.IsOn = _state.PopupTranslucent;
-        GlassExpander.IsExpanded = _state.PopupTranslucent;
         int blurIdx = Array.IndexOf(BlurOpacityValues, _state.PopupBlurOpacity);
-        if (blurIdx < 0) blurIdx = 1; // 50 (适中)
+        if (blurIdx < 0) blurIdx = 1; // 30 (适中)
         BlurOpacityCombo.SelectedIndex = -1;
         BlurOpacityCombo.SelectedIndex = blurIdx;
         RefreshGlassAvailability();
@@ -196,7 +195,6 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
     private async void TranslucentToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_initializing || TranslucentToggle is null) return;
-        GlassExpander.IsExpanded = TranslucentToggle.IsOn;
         RefreshGlassAvailability();
         await SaveAsync("popup_translucent", TranslucentToggle.IsOn);
     }

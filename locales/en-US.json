@@ -8,13 +8,11 @@
   "common.cancel": "Cancel",
   "common.unknown": "Unknown",
   "common.seconds_fmt": "{0} s",
-
   "nav.overview": "Apps",
   "nav.appearance": "Appearance",
   "nav.quiet": "Quiet Hours",
   "nav.about": "About",
   "banner.backend_error_title": "Backend connection error",
-
   "overview.title": "Monitored Apps",
   "overview.monitor_header": "Notification monitoring",
   "overview.monitor_desc": "Detect alert sounds from added apps and show desktop popups",
@@ -39,7 +37,6 @@
   "overview.row_status_running": "Running · No audio session yet",
   "overview.row_status_not_running": "Process not running",
   "overview.row_status_confirm_process": " · Verify process",
-
   "dialog.add_app.title": "Add app",
   "dialog.add_app.browse_file": "Browse for an app (.lnk / .exe)…",
   "dialog.add_app.running_section": "Running desktop apps",
@@ -64,7 +61,6 @@
   "dialog.edit.custom_color_tooltip": "Open color picker for more colors",
   "dialog.edit.extract_pending_note": "The app icon will be extracted when you click Save.",
   "dialog.edit.letter_header": "Avatar label (max 2 chars)",
-
   "appearance.title": "Appearance",
   "appearance.subtitle": "Customize popup style, glass translucency, position, size, and motion.",
   "appearance.preview_btn": "Preview",
@@ -98,11 +94,11 @@
   "appearance.stack_mode_desc": "Choose how multiple notifications are arranged",
   "appearance.stack_mode_stack": "Staggered stack",
   "appearance.stack_mode_list": "Vertical list",
-  "appearance.anim_header": "Entrance animation",
-  "appearance.anim_desc": "Choose how each notification enters the screen",
-  "appearance.anim_slide": "Slide in",
-  "appearance.anim_fade": "Fade in",
-  "appearance.anim_pop": "Pop scale",
+  "appearance.anim_header": "Popup animation",
+  "appearance.anim_desc": "Choose how notifications appear and dismiss",
+  "appearance.anim_slide": "Slide",
+  "appearance.anim_fade": "Fade",
+  "appearance.anim_pop": "Pop",
   "appearance.slide_dir_header": "Slide direction",
   "appearance.slide_dir_desc": "Choose which edge notifications slide in from",
   "appearance.slide_dir_auto": "Auto (nearest edge)",
@@ -121,7 +117,6 @@
   "appearance.pin_header": "Keep visible until clicked",
   "appearance.pin_desc": "Notifications stay open until clicked; duration is ignored",
   "appearance.pin_auto_name": "Keep notification until clicked",
-
   "quiet.title": "Quiet Hours",
   "quiet.subtitle": "Pause desktop notifications during scheduled hours.",
   "quiet.toggle_header": "Scheduled quiet hours",
@@ -140,7 +135,6 @@
   "quiet.day_6": "Sun",
   "quiet.status_enabled": "Notifications are paused during the selected days and hours.",
   "quiet.status_disabled": "Turn on scheduled quiet hours to edit the schedule.",
-
   "about.title": "About & Diagnostics",
   "about.version_loading": "Loading version info…",
   "about.version_fmt": "v{0} · A lightweight notification companion for Windows.",
@@ -224,7 +218,6 @@
   "about.diag_collecting": "Collecting diagnostics…",
   "about.diag_copied": "Diagnostics copied. Review before sharing.",
   "about.diag_copy_failed": "Copy failed. Please try again.",
-
   "rpc.not_connected": "Open Settings from the Knock tray icon to connect to the background service.",
   "rpc.invalid_response": "The background service returned an invalid response.",
   "rpc.save_failed_fmt": "Changes not saved: {0}",
@@ -236,7 +229,6 @@
   "rpc.err.avatar_source_process_mismatch": "The selected shortcut does not match this app's monitored process.",
   "rpc.err.avatar_source_missing_select_shortcut": "Original app path is missing. Select a shortcut or .exe to relink.",
   "rpc.err.already_monitored": "This app is already in the monitored list.",
-
   "tray.show_window": "Show window",
   "tray.quit": "Quit",
   "tray.update_ready_title": "Knock · Update ready",

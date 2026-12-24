@@ -71,6 +71,34 @@ def _ensure_legacy_tk_started():
             _legacy_tk_started = True
 
 
+_render_diag_lock = threading.Lock()
+_last_render_snapshot = None
+
+
+def get_render_diagnostics() -> dict:
+    """Return privacy-safe runtime popup render state for diagnostics."""
+    backend = _native_backend
+    backend_alive = bool(
+        backend is not None
+        and getattr(backend, "_thread", None) is not None
+        and backend._thread.is_alive()
+    )
+    gpu_blur_available = None
+    if backend_alive:
+        try:
+            gpu_blur_available = bool(backend.has_gpu_blur())
+        except Exception:
+            gpu_blur_available = False
+    with _render_diag_lock:
+        last_render = dict(_last_render_snapshot) if isinstance(_last_render_snapshot, dict) else None
+    return {
+        "native_enabled": bool(USE_NATIVE_POPUP),
+        "backend_alive": backend_alive,
+        "gpu_blur_available": gpu_blur_available,
+        "last_render": last_render,
+    }
+
+
 def _get_native_backend():
     """thread-safe 单例：并发首次调用只创建一个 backend（与 startup lock 配套）。"""
     global _native_backend
@@ -84,9 +112,9 @@ def _get_native_backend():
 def show_popup(app_name, message="", position="右上", duration=5, sound=True,
                style="auto", rounded=True, icon_char="", icon_path=None,
                proc_name=None, icon_color=None, diagnostic_callback=None,
-               popup_scale=1.0, custom_anchor=None, stack_mode="stack",
-               enter_animation="slide", slide_direction="auto",
-               template="macos", translucent=True, blur_opacity=50):
+               popup_scale=1.0, custom_anchor=None, stack_mode="list",
+               enter_animation="pop", slide_direction="auto",
+               template="macos", translucent=True, blur_opacity=30):
     """对外弹窗入口。迁移期：USE_NATIVE_POPUP=True 走 Native backend；
     Native 路径初始化失败 / thread 死亡 / 提交失败（show 返回 False）时
     记录并回退旧 Tk 队列。"""
@@ -233,13 +261,39 @@ def show_popup(app_name, message="", position="右上", duration=5, sound=True,
             )
             if not ok:
                 raise RuntimeError("native submission failed")
+            if use_glass and not use_gpu_blur and diagnostic_callback is not None:
+                try:
+                    diagnostic_callback("popup_gpu_blur_fallback", None)
+                except Exception:
+                    pass
+
+            render_snapshot = {
+                "template": tmpl,
+                "theme": eff_style,
+                "translucent": use_glass,
+                "blur_mode": ("gpu" if use_gpu_blur else "cpu_fallback") if use_glass else "solid",
+                "blur_opacity": g_opacity,
+                "dark_glass": bool(dark_glass),
+                "position": position,
+                "stack_mode": stack_mode if stack_mode in ("list", "stack") else "list",
+                "animation": enter_animation if enter_animation in ("pop", "slide", "fade") else "pop",
+                "slide_direction": slide_direction if slide_direction in ("auto", "top", "bottom", "left", "right") else "auto",
+                "dpi_scale": round(float(dpi_scale), 2),
+                "popup_scale": round(float(user_scale), 2),
+                "card_w": int(card_img.size[0]),
+                "card_h": int(card_img.size[1]),
+            }
+            with _render_diag_lock:
+                global _last_render_snapshot
+                _last_render_snapshot = dict(render_snapshot)
+
             sound_result = "disabled" if not sound else "played"
             if sound:
                 try:
                     winsound.MessageBeep(winsound.MB_ICONASTERISK)
                 except Exception:
                     sound_result = "failed"
-            return {"submission": "native_accepted", "sound": sound_result}
+            return {"submission": "native_accepted", "sound": sound_result, "render": render_snapshot}
         except Exception as e:
             if diagnostic_callback is not None:
                 try:
@@ -521,7 +575,7 @@ POPUP_TEMPLATE_SPECS = {
         "blur": 14,
         "offset_y": 4,
         "peak": 38,
-        "close_dip": (328, 10, 356, 36),
+        "close_dip": (326, 11, 354, 39),
     },
 }
 
@@ -781,21 +835,39 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
         f_time = _font(max(1, round(11.5 * px_scale)))
         f_body = _font(max(1, round(13.5 * px_scale)), bold=False)
 
-        # Close button top-right (328..356, 10..36 DIP)
+        # Close button top-right (28x28 DIP Fluent 2 tile with crisp hover & pressed states)
         bx1, by1, bx2, by2 = [round(v * px_scale) for v in metrics["close_dip"]]
-        if hover_state == "close":
-            btn_bg = (255, 255, 255, 32) if is_dark else (0, 0, 0, 18)
-            draw.rounded_rectangle([bx1, by1, bx2, by2], radius=round(4 * px_scale), fill=btn_bg)
-            x_col = (255, 255, 255, 255) if is_dark else (20, 20, 22, 255)
+        btn_rad = round(5 * px_scale)
+        btn_bw = max(S, round(1.0 * px_scale))
+        if hover_state == "close_pressed":
+            btn_bg = (255, 255, 255, 116) if is_dark else (0, 0, 0, 76)
+            btn_ol = (255, 255, 255, 128) if is_dark else (0, 0, 0, 56)
+            draw.rounded_rectangle(
+                [bx1, by1, bx2, by2], radius=btn_rad, fill=btn_bg, outline=btn_ol, width=btn_bw
+            )
+            x_col = (255, 255, 255, 255) if is_dark else (12, 12, 16, 255)
+            x_arm = 4.0 * px_scale
+            x_w = max(S, round(1.55 * px_scale))
+        elif hover_state == "close":
+            btn_bg = (255, 255, 255, 72) if is_dark else (0, 0, 0, 44)
+            btn_ol = (255, 255, 255, 82) if is_dark else (0, 0, 0, 34)
+            draw.rounded_rectangle(
+                [bx1, by1, bx2, by2], radius=btn_rad, fill=btn_bg, outline=btn_ol, width=btn_bw
+            )
+            x_col = (255, 255, 255, 255) if is_dark else (18, 18, 22, 255)
+            x_arm = 4.7 * px_scale
+            x_w = max(S, round(1.55 * px_scale))
         else:
-            x_col = (205, 207, 214, 240) if is_dark else (92, 92, 98, 235)
+            x_col = (212, 214, 222, 240) if is_dark else (86, 86, 94, 235)
+            x_arm = 4.5 * px_scale
+            x_w = max(S, round(1.35 * px_scale))
         _draw_crisp_x(
             draw,
             (bx1 + bx2) * 0.5,
             (by1 + by2) * 0.5,
-            4.5 * px_scale,
+            x_arm,
             x_col,
-            max(S, round(1.35 * px_scale)),
+            x_w,
         )
 
         # Timestamp left of close button
@@ -851,7 +923,7 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
         draw.text((tx, body_y), body_label, fill=sf, font=fm)
 
         # Authentic macOS hover close pill: circular 'x' floating on top-left corner shoulder
-        if hover_state in ("card", "close"):
+        if hover_state in ("card", "close", "close_pressed"):
             pill_cx = round(12 * px_scale)
             pill_cy = round(12 * px_scale)
             pill_r = round(9.5 * px_scale)
@@ -861,19 +933,26 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
                  pill_cx + halo_r, pill_cy + halo_r + round(0.8 * px_scale)],
                 fill=(0, 0, 0, 42),
             )
-            if hover_state == "close":
+            if hover_state == "close_pressed":
+                p_bg = (112, 112, 120, 255) if is_dark else (202, 208, 216, 255)
+                p_ring = (255, 255, 255, 115) if is_dark else (0, 0, 0, 58)
+                p_x = (255, 255, 255, 255) if is_dark else (18, 18, 22, 255)
+                p_arm = 3.1 * px_scale
+            elif hover_state == "close":
                 p_bg = (82, 82, 88, 250) if is_dark else (228, 232, 238, 252)
                 p_ring = (255, 255, 255, 85) if is_dark else (0, 0, 0, 42)
                 p_x = (255, 255, 255, 255) if is_dark else (28, 28, 30, 255)
+                p_arm = 3.6 * px_scale
             else:
                 p_bg = (62, 62, 68, 240) if is_dark else (246, 247, 249, 248)
                 p_ring = (255, 255, 255, 58) if is_dark else (0, 0, 0, 32)
                 p_x = (225, 225, 230, 255) if is_dark else (92, 92, 98, 255)
+                p_arm = 3.6 * px_scale
             draw.ellipse(
                 [pill_cx - pill_r, pill_cy - pill_r, pill_cx + pill_r, pill_cy + pill_r],
                 fill=p_bg, outline=p_ring, width=max(S, round(1.0 * px_scale)),
             )
-            _draw_crisp_x(draw, pill_cx, pill_cy, 3.6 * px_scale, p_x, max(S, round(1.4 * px_scale)))
+            _draw_crisp_x(draw, pill_cx, pill_cy, p_arm, p_x, max(S, round(1.4 * px_scale)))
             ImageDraw.Draw(card_mask_4x).ellipse(
                 [pill_cx - halo_r, pill_cy - halo_r, pill_cx + halo_r, pill_cy + halo_r + round(1.0 * px_scale)],
                 fill=255,

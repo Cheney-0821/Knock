@@ -51,21 +51,56 @@ class TestPopupTemplatesAndGlass(unittest.TestCase):
         self.assertEqual(w11_light.getpixel((182, 47))[3], 255)
         self.assertIsNotNone(w11_sh)
 
+        # Windows 11 close button shows clear hover and pressed tiles even at 0% crystal glass
+        w11_rest_0, _ = popup._render_native_card_layers(
+            "Knock", "Hover check", "light", True, "K", None, "#0067C0",
+            template="win11", translucent=True, blur_opacity=0, gpu_blur=True,
+            hover_state="none", skip_shadow=True,
+        )
+        w11_hover_0, _ = popup._render_native_card_layers(
+            "Knock", "Hover check", "light", True, "K", None, "#0067C0",
+            template="win11", translucent=True, blur_opacity=0, gpu_blur=True,
+            hover_state="close", skip_shadow=True,
+        )
+        w11_press_0, _ = popup._render_native_card_layers(
+            "Knock", "Hover check", "light", True, "K", None, "#0067C0",
+            template="win11", translucent=True, blur_opacity=0, gpu_blur=True,
+            hover_state="close_pressed", skip_shadow=True,
+        )
+        # Pixel inside top-left corner of the 28x28 close button (326..354, 11..39)
+        self.assertEqual(w11_rest_0.getpixel((330, 15))[3], 1)
+        self.assertGreaterEqual(w11_hover_0.getpixel((330, 15))[3], 40)
+        self.assertGreater(w11_press_0.getpixel((330, 15))[3], w11_hover_0.getpixel((330, 15))[3])
+
+        # macOS close pill also renders distinct pressed feedback
+        mac_press, _ = popup._render_native_card_layers(
+            "微信", "可能有新的消息！", "light", True, "微", None, "#07C160",
+            template="macos", translucent=False, hover_state="close_pressed", skip_shadow=True,
+        )
+        self.assertNotEqual(mac_press.getpixel((8, 8)), mac_hover.getpixel((8, 8)))
+
         # Legacy unknown template names safely fall back to macos
         self.assertEqual(popup_glass.normalize_popup_template("win10"), "macos")
         self.assertEqual(popup_glass.normalize_popup_template("win11"), "win11")
 
     def test_frosted_presets_gpu_tint_alpha_and_cpu_fallback(self):
-        self.assertEqual(popup_glass.VALID_BLUR_OPACITIES, (20, 50, 80))
-        self.assertEqual(popup_glass.normalize_blur_opacity(15), 20)
-        self.assertEqual(popup_glass.normalize_blur_opacity(48), 50)
-        self.assertEqual(popup_glass.normalize_blur_opacity(76), 80)
-        self.assertEqual(popup_glass.normalize_blur_opacity("bad"), 50)
+        self.assertEqual(popup_glass.VALID_BLUR_OPACITIES, (0, 30, 60))
+        self.assertEqual(popup_glass.DEFAULT_BLUR_OPACITY, 30)
+        self.assertEqual(popup_glass.normalize_blur_opacity(-5), 0)
+        self.assertEqual(popup_glass.normalize_blur_opacity(10), 0)
+        self.assertEqual(popup_glass.normalize_blur_opacity(25), 30)
+        self.assertEqual(popup_glass.normalize_blur_opacity(50), 60)
+        self.assertEqual(popup_glass.normalize_blur_opacity(80), 60)
+        self.assertEqual(popup_glass.normalize_blur_opacity("bad"), 30)
+        # 0% keeps >= 1 alpha inside card so WS_EX_LAYERED remains clickable/hoverable
+        self.assertEqual(popup_glass.get_frost_params(0)["tint_alpha"], 1)
+        self.assertEqual(popup_glass.get_frost_params(30)["tint_alpha"], 76)
+        self.assertEqual(popup_glass.get_frost_params(60)["tint_alpha"], 153)
 
         bg = Image.new("RGB", (488, 148), (40, 110, 210))
         for tmpl in ("macos", "win11"):
             spec = popup.get_template_metrics(tmpl)
-            for preset in (20, 50, 80):
+            for preset in (0, 30, 60):
                 # GPU blur surface: translucent glass interior, 0 alpha outside corners
                 gpu_card, _ = popup._render_native_card_layers(
                     "Knock", "GPU frosted preview", "light", True, "K", None, "#0067C0",
@@ -98,10 +133,10 @@ class TestPopupTemplatesAndGlass(unittest.TestCase):
 
         # Light theme + translucent ON: black IDE switches to smoked dark glass + white text;
         # white browser keeps bright frosted glass + dark text
-        self.assertTrue(popup_glass.should_use_dark_glass("light", 24.0, translucent=True, blur_opacity=50))
-        self.assertFalse(popup_glass.should_use_dark_glass("light", 240.0, translucent=True, blur_opacity=50))
-        self.assertTrue(popup_glass.should_use_dark_glass("light", 24.0, translucent=True, blur_opacity=80))
-        self.assertFalse(popup_glass.should_use_dark_glass("light", 110.0, translucent=True, blur_opacity=80))
+        self.assertTrue(popup_glass.should_use_dark_glass("light", 24.0, translucent=True, blur_opacity=30))
+        self.assertFalse(popup_glass.should_use_dark_glass("light", 240.0, translucent=True, blur_opacity=30))
+        self.assertTrue(popup_glass.should_use_dark_glass("light", 24.0, translucent=True, blur_opacity=60))
+        self.assertFalse(popup_glass.should_use_dark_glass("light", 130.0, translucent=True, blur_opacity=60))
 
         # Render difference verification: dark_glass_override=True produces dark smoked tint vs light tint
         dark_card, _ = popup._render_native_card_layers(
@@ -147,24 +182,31 @@ class TestPopupTemplatesAndGlass(unittest.TestCase):
             "values": {
                 "popup_template": "win11",
                 "popup_translucent": True,
-                "popup_blur_opacity": 80,
+                "popup_blur_opacity": 60,
                 "banner_style": "dark",
             },
         })
         self.assertEqual(snap["popup_template"], "win11")
         self.assertTrue(snap["popup_translucent"])
-        self.assertEqual(snap["popup_blur_opacity"], 80)
+        self.assertEqual(snap["popup_blur_opacity"], 60)
         self.assertEqual(snap["banner_style"], "dark")
         self.assertNotIn("popup_glass_mode", snap)
         self.assertEqual(len(saved), 1)
+
+        snap0 = adapter.handle({"action": "patch_settings", "values": {"popup_blur_opacity": 0}})
+        self.assertEqual(snap0["popup_blur_opacity"], 0)
+        snap30 = adapter.handle({"action": "patch_settings", "values": {"popup_blur_opacity": 30}})
+        self.assertEqual(snap30["popup_blur_opacity"], 30)
 
         for bad in (
             {"popup_template": "win10"},
             {"popup_template": "ubuntu"},
             {"popup_translucent": "yes"},
             {"popup_glass_mode": "liquid"},
-            {"popup_blur_opacity": 35},
-            {"popup_blur_opacity": 76},
+            {"popup_blur_opacity": -1},
+            {"popup_blur_opacity": 20},
+            {"popup_blur_opacity": 50},
+            {"popup_blur_opacity": 80},
             {"popup_blur_opacity": True},
             {"banner_style": "sepia"},
         ):

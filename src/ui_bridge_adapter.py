@@ -28,6 +28,7 @@ from popup_glass import (
     normalize_banner_style,
     normalize_blur_opacity,
     normalize_popup_template,
+    resolve_effective_theme,
 )
 from popup_stack_layout import (
     MAX_POPUP_SCALE,
@@ -141,8 +142,8 @@ class SettingsBridgeAdapter:
             'position': cfg.get('position', '右上'),
             'popup_scale': clamp_popup_scale(cfg.get('popup_scale', 1.0)),
             'custom_anchor': normalize_custom_anchor(cfg.get('custom_anchor')),
-            'stack_mode': cfg.get('stack_mode', 'stack') if cfg.get('stack_mode') in _STACK_MODE else 'stack',
-            'enter_animation': cfg.get('enter_animation', 'slide') if cfg.get('enter_animation') in _ENTER_ANIMATION else 'slide',
+            'stack_mode': cfg.get('stack_mode', 'list') if cfg.get('stack_mode') in _STACK_MODE else 'list',
+            'enter_animation': cfg.get('enter_animation', 'pop') if cfg.get('enter_animation') in _ENTER_ANIMATION else 'pop',
             'slide_direction': cfg.get('slide_direction', 'auto') if cfg.get('slide_direction') in _SLIDE_DIRECTION else 'auto',
             'popup_template': normalize_popup_template(cfg.get('popup_template', 'macos')),
             'popup_translucent': bool(cfg.get('popup_translucent', True)),
@@ -205,7 +206,10 @@ class SettingsBridgeAdapter:
                 data_dir, version=APP_VERSION,
                 monitoring=state['monitoring'], total_apps=len(apps),
                 enabled_apps=sum(bool(app.get('enabled')) for app in apps),
-                update_status=state['update'].get('last_check_result', 'unknown'))
+                update_status=state['update'].get('last_check_result', 'unknown'),
+                appearance=self._diagnostic_appearance(state),
+                render_state=popup.get_render_diagnostics(),
+            )
             return state
         if action == 'generate_diagnostic_bundle':
             from diagnostic_bundle import create_diagnostic_bundle
@@ -218,6 +222,8 @@ class SettingsBridgeAdapter:
                 monitoring=state['monitoring'],
                 update_status=state['update'].get('last_check_result', 'unknown'),
                 targets=state.get('targets', []),
+                appearance=self._diagnostic_appearance(state),
+                render_state=popup.get_render_diagnostics(),
             )
             state['diagnostic_bundle_path'] = str(bundle_path)
             return state
@@ -325,8 +331,8 @@ class SettingsBridgeAdapter:
                 proc_name=None,
                 popup_scale=s.get('popup_scale', 1.0),
                 custom_anchor=s.get('custom_anchor'),
-                stack_mode=s.get('stack_mode', 'stack'),
-                enter_animation=s.get('enter_animation', 'slide'),
+                stack_mode=s.get('stack_mode', 'list'),
+                enter_animation=s.get('enter_animation', 'pop'),
                 slide_direction=s.get('slide_direction', 'auto'),
                 template=s.get('popup_template', 'macos'),
                 translucent=s.get('popup_translucent', True),
@@ -557,14 +563,38 @@ class SettingsBridgeAdapter:
                              rounded=s.get('banner_rounded', True), proc_name=None,
                              popup_scale=s.get('popup_scale', 1.0),
                              custom_anchor=s.get('custom_anchor'),
-                             stack_mode=s.get('stack_mode', 'stack'),
-                             enter_animation=s.get('enter_animation', 'slide'),
+                             stack_mode=s.get('stack_mode', 'list'),
+                             enter_animation=s.get('enter_animation', 'pop'),
                              slide_direction=s.get('slide_direction', 'auto'),
                              template=s.get('popup_template', 'macos'),
                              translucent=s.get('popup_translucent', True),
                              blur_opacity=s.get('popup_blur_opacity', DEFAULT_BLUR_OPACITY))
             return self.snapshot()
         raise ValueError('unknown_action')
+
+    @staticmethod
+    def _diagnostic_appearance(state: dict) -> dict:
+        """Build strictly non-PII appearance summary for user-requested diagnostics."""
+        banner_style = state.get('banner_style', 'auto')
+        return {
+            'template': state.get('popup_template', 'macos'),
+            'banner_style': banner_style,
+            'effective_theme': resolve_effective_theme(banner_style),
+            'translucent': bool(state.get('popup_translucent', True)),
+            'blur_opacity': state.get('popup_blur_opacity', DEFAULT_BLUR_OPACITY),
+            'position': state.get('position', '右上'),
+            'has_custom_anchor': state.get('custom_anchor') is not None,
+            'popup_scale': state.get('popup_scale', 1.0),
+            'stack_mode': state.get('stack_mode', 'list'),
+            'enter_animation': state.get('enter_animation', 'pop'),
+            'slide_direction': state.get('slide_direction', 'auto'),
+            'duration': state.get('duration', 5),
+            'pin_until_click': bool(state.get('pin_until_click', False)),
+            'sound_enabled': bool(state.get('sound_enabled', False)),
+            'dnd_enabled': bool(state.get('dnd_enabled', False)),
+            'language': state.get('language', 'auto'),
+            'resolved_language': state.get('resolved_language', 'zh-CN'),
+        }
 
     def _find_display_name(self, proc):
         if not isinstance(proc, str):

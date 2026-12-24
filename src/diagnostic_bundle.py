@@ -15,7 +15,12 @@ import sys
 import zipfile
 from datetime import datetime
 
-from diagnostics_report import build_diagnostic_report, _recent_events
+from diagnostics_report import (
+    build_diagnostic_report,
+    sanitize_appearance_summary,
+    sanitize_render_state,
+    _recent_events,
+)
 
 _MAX_AUDIO_LOG_BYTES = 512 * 1024
 _MAX_AUDIO_EVENTS = 1200
@@ -28,7 +33,7 @@ _ALLOWED_EVENTS = {
     "audio_peak_sample", "audio_rising_edge", "notification_suppressed",
     "popup_requested", "popup_result", "popup_sound_result",
     "popup_native_window_shown", "popup_native_window_failed",
-    "popup_native_backend_failed",
+    "popup_native_backend_failed", "popup_gpu_blur_fallback",
     "audio_enumeration_failed",
 }
 _ALLOWED_FIELDS = {
@@ -36,10 +41,12 @@ _ALLOWED_FIELDS = {
     "meter_ok", "reason", "threshold", "cooldown_s", "result",
     "error_type", "session_count", "is_foreground", "duration_ms", "code",
     "monitoring", "target_enabled",
+    "template", "blur_mode", "blur_opacity", "dark_glass",
+    "animation", "stack_mode", "dpi_scale", "popup_scale",
 }
 _ALLOWED_REASONS = {
     "no_matching_session", "iid_unavailable", "meter_read_failed",
-    "cooldown", "do_not_disturb", "target_foreground",
+    "cooldown", "do_not_disturb", "fullscreen_active", "target_foreground",
     "popup_submission_failed", "audio_enumeration_failed",
     "first_sample_baseline", "session_discovered",
 }
@@ -47,6 +54,10 @@ _ALLOWED_RESULTS = {
     "native_accepted", "legacy_queued", "failed", "played",
     "disabled", "deferred", "not_attempted",
 }
+_ALLOWED_TEMPLATES = {"macos", "win11"}
+_ALLOWED_BLUR_MODES = {"gpu", "cpu_fallback", "solid"}
+_ALLOWED_ANIMATIONS = {"pop", "slide", "fade"}
+_ALLOWED_STACK_MODES = {"list", "stack"}
 
 
 def _safe_event(item: object) -> dict | None:
@@ -92,9 +103,27 @@ def _safe_event(item: object) -> dict | None:
         elif key in ("peak", "prev_peak", "threshold", "cooldown_s"):
             if type(value) in (int, float) and 0.0 <= float(value) <= 3600.0:
                 safe[key] = round(float(value), 5)
-        elif key in ("meter_ok", "is_foreground", "monitoring", "target_enabled"):
+        elif key in ("meter_ok", "is_foreground", "monitoring", "target_enabled", "dark_glass"):
             if type(value) is bool:
                 safe[key] = value
+        elif key == "template":
+            if isinstance(value, str) and value in _ALLOWED_TEMPLATES:
+                safe[key] = value
+        elif key == "blur_mode":
+            if isinstance(value, str) and value in _ALLOWED_BLUR_MODES:
+                safe[key] = value
+        elif key == "blur_opacity":
+            if type(value) is int and 0 <= value <= 100:
+                safe[key] = value
+        elif key == "animation":
+            if isinstance(value, str) and value in _ALLOWED_ANIMATIONS:
+                safe[key] = value
+        elif key == "stack_mode":
+            if isinstance(value, str) and value in _ALLOWED_STACK_MODES:
+                safe[key] = value
+        elif key in ("dpi_scale", "popup_scale"):
+            if type(value) in (int, float) and 0.5 <= float(value) <= 5.0:
+                safe[key] = round(float(value), 2)
     return safe
 
 
@@ -148,7 +177,9 @@ def _safe_targets(targets) -> list[dict]:
 
 def create_diagnostic_bundle(data_dir: str | Path, *, version: str,
                              monitoring: bool, update_status: str,
-                             targets: list, output_dir: str | Path | None = None) -> Path:
+                             targets: list, output_dir: str | Path | None = None,
+                             appearance: dict | None = None,
+                             render_state: dict | None = None) -> Path:
     """Write a diagnostic ZIP to Downloads and return its absolute path."""
     data_dir = Path(data_dir)
     if output_dir is None:
@@ -179,11 +210,15 @@ def create_diagnostic_bundle(data_dir: str | Path, *, version: str,
     event_window_may_be_truncated = (
         event_limit_reached or rotated_log_exists or oversized_log_exists
     )
+    safe_appearance = sanitize_appearance_summary(appearance)
+    safe_render = sanitize_render_state(render_state)
     enabled_count = sum(bool(x.get("enabled")) for x in targets if isinstance(x, dict))
     report = build_diagnostic_report(
         data_dir, version=version, monitoring=monitoring,
         total_apps=len(targets), enabled_apps=enabled_count,
         update_status=update_status,
+        appearance=safe_appearance or None,
+        render_state=safe_render or None,
     )
     report += "\n\n音频检测与通知决策事件（已脱敏）\n"
     if event_window_may_be_truncated:
@@ -203,6 +238,8 @@ def create_diagnostic_bundle(data_dir: str | Path, *, version: str,
         "runtime": "frozen" if getattr(sys, "frozen", False) else "source",
         "monitoring": bool(monitoring),
         "update_status": update_status if isinstance(update_status, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", update_status) else "unknown",
+        "appearance": safe_appearance,
+        "render_state": safe_render,
         "targets": _safe_targets(targets),
         "audio_event_count": len(events),
         "audio_event_limit": _MAX_AUDIO_EVENTS,
