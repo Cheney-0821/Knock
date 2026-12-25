@@ -4,6 +4,29 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.1] - 2026-12-25
+
+### 新增
+- **支持关闭软件提示音时照常弹窗**：现在可以直接在微信、企业微信等应用内关闭「新消息提示音」，不再打扰安静办公环境，同时保留应用内语音消息、视频与通话声音，Knock 依然会在收到新消息时弹出桌面提醒；应用缩入系统托盘后同样有效。
+- **开声与无声自动兼容**：目标应用保留提示音或关闭提示音时均可开箱即用，无需额外切换设置，同一条消息不会重复弹窗。
+
+### 优化
+- **精简外观设置**：移除通知外观页中多余的「提示音」开关，界面更简洁。
+- **完善诊断状态**：复制诊断信息与诊断包同步记录窗口提醒监听状态与触发来源，方便排查问题。
+
+<details>
+<summary>English</summary>
+
+### Added
+- **Popups even when app notification sounds are turned off**: You can now disable "New message alert sound" directly inside WeChat, WeCom, and other apps for a quieter workspace — while keeping voice messages, videos, and calls audible — and Knock will still surface desktop popups, including when minimized to the system tray.
+- **Seamless audible & silent detection**: Works out of the box whether monitored apps have alert sounds enabled or muted, with no extra toggle required and no duplicate popups for the same message.
+
+### Improved
+- **Cleaner Appearance settings**: Removed the redundant extra "Alert sound" switch from the Appearance page.
+- **Updated diagnostics**: Diagnostic reports and bundles now include alert-listener readiness and trigger source information to aid troubleshooting.
+
+</details>
+
 ## [1.7.0] - 2026-12-24
 
 ### 新增

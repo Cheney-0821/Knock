@@ -20,7 +20,7 @@
                 <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
                     <TextBlock Text="Knock" FontSize="22" FontWeight="SemiBold" />
                     <TextBlock x:Name="AppSummaryText"
-                               Text="Knock 监听指定 Windows 应用的提示音并弹出清爽桌面提醒。支持自定义应用图标、定时免打扰与系统托盘驻留。"
+                               Text="Knock 监听指定 Windows 应用的提示音与窗口闪烁并弹出清爽桌面提醒。支持自定义应用图标、定时免打扰与系统托盘驻留。"
                                TextWrapping="Wrap"
                                LineHeight="20"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
@@ -61,7 +61,7 @@
                                       VerticalAlignment="Center"
                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock x:Name="VersionHeaderText" Text="版本 1.7.0" />
+                                <TextBlock x:Name="VersionHeaderText" Text="版本 1.7.1" />
                                 <TextBlock x:Name="UpdateStatusText"
                                            FontSize="12"
                                            Style="{StaticResource MutedTextStyle}"
