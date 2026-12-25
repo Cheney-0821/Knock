@@ -19,12 +19,13 @@ _DIAG_FIELDS = {
     "meter_ok", "reason", "threshold", "cooldown_s", "result",
     "error_type", "session_count", "is_foreground", "duration_ms", "code",
     "monitoring", "target_enabled",
+    "trigger",
     "template", "blur_mode", "blur_opacity", "dark_glass",
     "animation", "stack_mode", "dpi_scale", "popup_scale",
 }
 _DIAG_REASONS = {
     "no_matching_session", "iid_unavailable", "meter_read_failed",
-    "cooldown", "do_not_disturb", "fullscreen_active", "target_foreground",
+    "cooldown", "cross_signal_dedup", "do_not_disturb", "fullscreen_active", "target_foreground",
     "popup_submission_failed", "audio_enumeration_failed",
     "first_sample_baseline", "session_discovered",
 }
@@ -32,6 +33,7 @@ _DIAG_RESULTS = {
     "native_accepted", "legacy_queued", "failed", "played",
     "disabled", "deferred", "not_attempted",
 }
+_DIAG_TRIGGERS = {"audio", "flash"}
 _DIAG_TEMPLATES = {"macos", "win11"}
 _DIAG_BLUR_MODES = {"gpu", "cpu_fallback", "solid"}
 _DIAG_ANIMATIONS = {"pop", "slide", "fade"}
@@ -110,6 +112,9 @@ class AppLog:
                     safe[key] = round(float(value), 5)
             elif key in ("meter_ok", "is_foreground", "monitoring", "target_enabled", "dark_glass"):
                 if type(value) is bool:
+                    safe[key] = value
+            elif key == "trigger":
+                if isinstance(value, str) and value in _DIAG_TRIGGERS:
                     safe[key] = value
             elif key == "template":
                 if isinstance(value, str) and value in _DIAG_TEMPLATES:

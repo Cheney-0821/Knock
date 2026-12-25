@@ -160,7 +160,7 @@
             </StackPanel>
 
             <StackPanel Spacing="4">
-                <TextBlock x:Name="DisplaySectionHeader" Text="停留与提醒" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
+                <TextBlock x:Name="DisplaySectionHeader" Text="停留与显示" Style="{StaticResource SectionHeaderStyle}" Margin="1,0,0,8" />
                 <controls:LocalSettingsCard x:Name="DurationCard"
                                             HeaderIconGlyph="&#xE916;"
                                             Header="停留时间"
@@ -179,13 +179,6 @@
                                    TextAlignment="Right" VerticalAlignment="Center"
                                    FontWeight="SemiBold" />
                     </Grid>
-                </controls:LocalSettingsCard>
-
-                <controls:LocalSettingsCard x:Name="SoundCard" HeaderIconGlyph="&#xE767;" Header="提示音"
-                                            Description="弹出通知时额外播放提示音">
-                    <ToggleSwitch MinWidth="0" x:Name="SoundToggle"
-                                  AutomationProperties.Name="弹窗提示音"
-                                  Toggled="SoundToggle_Toggled" />
                 </controls:LocalSettingsCard>
 
                 <controls:LocalSettingsCard x:Name="PinCard" HeaderIconGlyph="&#xE718;" Header="保持显示直到点击"

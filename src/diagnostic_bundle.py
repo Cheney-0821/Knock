@@ -30,7 +30,7 @@ _SAFE_FP = re.compile(r"^[0-9a-f]{16}$")
 _ALLOWED_EVENTS = {
     "audio_target_no_session", "audio_session_identity_unavailable",
     "audio_meter_read_failed", "audio_session_discovered",
-    "audio_peak_sample", "audio_rising_edge", "notification_suppressed",
+    "audio_peak_sample", "audio_rising_edge", "window_flash_trigger", "notification_suppressed",
     "popup_requested", "popup_result", "popup_sound_result",
     "popup_native_window_shown", "popup_native_window_failed",
     "popup_native_backend_failed", "popup_gpu_blur_fallback",
@@ -41,12 +41,13 @@ _ALLOWED_FIELDS = {
     "meter_ok", "reason", "threshold", "cooldown_s", "result",
     "error_type", "session_count", "is_foreground", "duration_ms", "code",
     "monitoring", "target_enabled",
+    "trigger",
     "template", "blur_mode", "blur_opacity", "dark_glass",
     "animation", "stack_mode", "dpi_scale", "popup_scale",
 }
 _ALLOWED_REASONS = {
     "no_matching_session", "iid_unavailable", "meter_read_failed",
-    "cooldown", "do_not_disturb", "fullscreen_active", "target_foreground",
+    "cooldown", "cross_signal_dedup", "do_not_disturb", "fullscreen_active", "target_foreground",
     "popup_submission_failed", "audio_enumeration_failed",
     "first_sample_baseline", "session_discovered",
 }
@@ -54,6 +55,7 @@ _ALLOWED_RESULTS = {
     "native_accepted", "legacy_queued", "failed", "played",
     "disabled", "deferred", "not_attempted",
 }
+_ALLOWED_TRIGGERS = {"audio", "flash"}
 _ALLOWED_TEMPLATES = {"macos", "win11"}
 _ALLOWED_BLUR_MODES = {"gpu", "cpu_fallback", "solid"}
 _ALLOWED_ANIMATIONS = {"pop", "slide", "fade"}
@@ -105,6 +107,9 @@ def _safe_event(item: object) -> dict | None:
                 safe[key] = round(float(value), 5)
         elif key in ("meter_ok", "is_foreground", "monitoring", "target_enabled", "dark_glass"):
             if type(value) is bool:
+                safe[key] = value
+        elif key == "trigger":
+            if isinstance(value, str) and value in _ALLOWED_TRIGGERS:
                 safe[key] = value
         elif key == "template":
             if isinstance(value, str) and value in _ALLOWED_TEMPLATES:

@@ -208,7 +208,7 @@ class SettingsBridgeAdapter:
                 enabled_apps=sum(bool(app.get('enabled')) for app in apps),
                 update_status=state['update'].get('last_check_result', 'unknown'),
                 appearance=self._diagnostic_appearance(state),
-                render_state=popup.get_render_diagnostics(),
+                render_state=self._diagnostic_render_state(),
             )
             return state
         if action == 'generate_diagnostic_bundle':
@@ -223,7 +223,7 @@ class SettingsBridgeAdapter:
                 update_status=state['update'].get('last_check_result', 'unknown'),
                 targets=state.get('targets', []),
                 appearance=self._diagnostic_appearance(state),
-                render_state=popup.get_render_diagnostics(),
+                render_state=self._diagnostic_render_state(),
             )
             state['diagnostic_bundle_path'] = str(bundle_path)
             return state
@@ -322,7 +322,7 @@ class SettingsBridgeAdapter:
             common_kw = dict(
                 position=s.get('position', '右上'),
                 duration=dur,
-                sound=s.get('sound_enabled', False),
+                sound=False,
                 style=s.get('banner_style', 'auto'),
                 rounded=s.get('banner_rounded', True),
                 icon_char='K',
@@ -558,7 +558,7 @@ class SettingsBridgeAdapter:
             popup.show_popup('Knock', resolve_popup_message(s.get('custom_message'), lang=s.get('language', 'auto')),
                              s.get('position', '右上'),
                              -1 if s.get('pin_until_click', False) else s.get('duration', 5),
-                             s.get('sound_enabled', False),
+                             False,
                              style=s.get('banner_style', 'auto'),
                              rounded=s.get('banner_rounded', True), proc_name=None,
                              popup_scale=s.get('popup_scale', 1.0),
@@ -590,11 +590,15 @@ class SettingsBridgeAdapter:
             'slide_direction': state.get('slide_direction', 'auto'),
             'duration': state.get('duration', 5),
             'pin_until_click': bool(state.get('pin_until_click', False)),
-            'sound_enabled': bool(state.get('sound_enabled', False)),
             'dnd_enabled': bool(state.get('dnd_enabled', False)),
             'language': state.get('language', 'auto'),
             'resolved_language': state.get('resolved_language', 'zh-CN'),
         }
+
+    def _diagnostic_render_state(self) -> dict:
+        render = dict(popup.get_render_diagnostics())
+        render['flash_hook_available'] = getattr(self.app, '_flash_hook_available', None)
+        return render
 
     def _find_display_name(self, proc):
         if not isinstance(proc, str):

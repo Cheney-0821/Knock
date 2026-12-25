@@ -57,7 +57,7 @@ def sanitize_appearance_summary(appearance: object) -> dict:
     dur = appearance.get("duration")
     if type(dur) is int and 1 <= dur <= 60:
         out["duration"] = dur
-    for bkey in ("pin_until_click", "sound_enabled", "dnd_enabled"):
+    for bkey in ("pin_until_click", "dnd_enabled"):
         if type(appearance.get(bkey)) is bool:
             out[bkey] = appearance[bkey]
     if appearance.get("language") in _SAFE_LANGS:
@@ -78,6 +78,9 @@ def sanitize_render_state(render_state: object) -> dict:
     gpu_val = render_state.get("gpu_blur_available")
     if gpu_val is None or type(gpu_val) is bool:
         out["gpu_blur_available"] = gpu_val
+    flash_val = render_state.get("flash_hook_available")
+    if flash_val is None or type(flash_val) is bool:
+        out["flash_hook_available"] = flash_val
     raw_last = render_state.get("last_render")
     if isinstance(raw_last, dict):
         lr: dict = {}
@@ -212,8 +215,6 @@ def build_diagnostic_report(data_dir: str | Path, *, version: str,
             parts.append(f"停留={safe_app['duration']}s")
         if "pin_until_click" in safe_app:
             parts.append(f"保持显示={'开' if safe_app['pin_until_click'] else '关'}")
-        if "sound_enabled" in safe_app:
-            parts.append(f"提示音={'开' if safe_app['sound_enabled'] else '关'}")
         if "dnd_enabled" in safe_app:
             parts.append(f"免打扰={'开' if safe_app['dnd_enabled'] else '关'}")
         if parts:
@@ -229,6 +230,13 @@ def build_diagnostic_report(data_dir: str | Path, *, version: str,
             rparts.append("GPU实时模糊=回退CPU")
         else:
             rparts.append("GPU实时模糊=尚未初始化")
+        flash_v = safe_ren.get("flash_hook_available")
+        if flash_v is True:
+            rparts.append("窗口闪烁监听=可用")
+        elif flash_v is False:
+            rparts.append("窗口闪烁监听=不可用")
+        elif "flash_hook_available" in safe_ren:
+            rparts.append("窗口闪烁监听=未启动")
         lr = safe_ren.get("last_render")
         if isinstance(lr, dict):
             size_txt = f"{lr['card_w']}x{lr['card_h']}" if "card_w" in lr and "card_h" in lr else ""

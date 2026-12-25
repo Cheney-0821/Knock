@@ -6,10 +6,14 @@ from __future__ import annotations
 import os
 import json
 import threading
+import time as _time_mod
 import sys as _sys
 import popup
 from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
 from core_settings import STATS_FILE, DEFAULTS, load_settings, get_equivalent_process_names
+from window_flash_monitor import CrossSignalDeduplicator, FlashBurstDetector, WindowFlashListener
+
+_ORIG_TIME_SLEEP = _time_mod.sleep
 
 # Windows SHQueryUserNotificationState constants
 QUNS_NOT_PRESENT = 1
@@ -663,153 +667,273 @@ class MonitorCoreMixin:
         lv[app] = curr_map
         return triggered
 
+    def _start_flash_listener(self, wake_event):
+        """Start event-driven Win32 HSHELL_FLASH listener (overrideable in tests)."""
+        listener = WindowFlashListener(wake_event=wake_event)
+        listener.start()
+        return listener
+
+    def _dispatch_notification_trigger(
+        self,
+        app: str,
+        proc: str,
+        trigger: str,
+        *,
+        token,
+        now: float,
+        now_mono: float,
+        s: dict,
+        la: dict,
+        dedup: CrossSignalDeduplicator,
+        msg: str,
+        pos: str,
+        dur: int,
+        cd: float,
+        pin: bool,
+        style: str,
+        rounded: bool,
+        icons: dict,
+        ico_chars: dict,
+        ico_colors: dict,
+    ) -> None:
+        if dedup.should_suppress(app, trigger, now_mono):
+            self._record_diagnostic_event(
+                "notification_suppressed", app=app, process=proc,
+                reason="cross_signal_dedup", trigger=trigger,
+            )
+            return
+        if now - la[app] < cd:
+            self._record_diagnostic_event(
+                "notification_suppressed", app=app, process=proc,
+                reason="cooldown", cooldown_s=cd, trigger=trigger,
+            )
+            return
+        if self._is_dnd_active(s):
+            self._record_diagnostic_event(
+                "notification_suppressed", app=app, process=proc,
+                reason="do_not_disturb", trigger=trigger,
+            )
+            la[app] = now
+            return
+        if self._is_fullscreen_app_active():
+            self._record_diagnostic_event(
+                "notification_suppressed", app=app, process=proc,
+                reason="fullscreen_active", trigger=trigger,
+            )
+            la[app] = now
+            return
+        if not self.monitoring or token != self._monitor_generation:
+            return
+        is_foreground = self._app_is_foreground(proc)
+        if is_foreground:
+            self._record_diagnostic_event(
+                "notification_suppressed", app=app, process=proc,
+                reason="target_foreground", is_foreground=True, trigger=trigger,
+            )
+            return
+        self._record_diagnostic_event(
+            "popup_requested", app=app, process=proc,
+            is_foreground=False, trigger=trigger,
+        )
+        try:
+            popup_result = popup.show_popup(
+                app, msg, pos, dur if not pin else -1, False,
+                style=style, rounded=rounded,
+                icon_char=ico_chars.get(app, ""),
+                icon_path=icons.get(app),
+                icon_color=ico_colors.get(app),
+                proc_name=proc,
+                popup_scale=s.get("popup_scale", 1.0),
+                custom_anchor=s.get("custom_anchor"),
+                stack_mode=s.get("stack_mode", "list"),
+                enter_animation=s.get("enter_animation", "pop"),
+                slide_direction=s.get("slide_direction", "auto"),
+                template=s.get("popup_template", "macos"),
+                translucent=s.get("popup_translucent", True),
+                blur_opacity=s.get("popup_blur_opacity", 30),
+                diagnostic_callback=lambda event, code=None, _app=app, _proc=proc: self._record_diagnostic_event(
+                    event, app=_app, process=_proc, code=code,
+                ),
+            )
+            render_meta = {}
+            if isinstance(popup_result, dict):
+                submission = popup_result.get("submission", "failed")
+                sound_result = popup_result.get("sound", "deferred")
+                raw_render = popup_result.get("render")
+                if isinstance(raw_render, dict):
+                    for rkey in (
+                        "template", "blur_mode", "blur_opacity",
+                        "dark_glass", "animation", "stack_mode",
+                        "dpi_scale", "popup_scale",
+                    ):
+                        if rkey in raw_render:
+                            render_meta[rkey] = raw_render[rkey]
+            else:
+                submission = "legacy_queued" if popup_result is not False else "failed"
+                sound_result = "deferred"
+            self._record_diagnostic_event(
+                "popup_result", app=app, process=proc,
+                result=submission, trigger=trigger, **render_meta,
+            )
+            self._record_diagnostic_event(
+                "popup_sound_result", app=app, process=proc,
+                result=sound_result,
+            )
+            if submission != "failed":
+                dedup.record_fired(app, trigger, now_mono)
+                self._log_stats(app)
+                la[app] = now
+        except Exception as popup_exc:
+            self._record_diagnostic_event(
+                "popup_result", app=app, process=proc,
+                result="failed", reason="popup_submission_failed",
+                error_type=type(popup_exc).__name__, trigger=trigger,
+            )
+            self._log_app_event_throttled(
+                "popup_submission_failed", cooldown=30,
+                key=proc, process_name=proc,
+                error_type=type(popup_exc).__name__,
+            )
+
+    def _drain_flash_triggers(
+        self,
+        flash_listener,
+        flash_detector: FlashBurstDetector,
+        tgt: dict[str, str],
+        **dispatch_kw,
+    ) -> None:
+        if flash_listener is None or not tgt:
+            return
+        events = flash_listener.drain()
+        if not events:
+            return
+        # Map every equivalent process name (lowercase) -> (app_name, configured_proc)
+        proc_to_app: dict[str, tuple[str, str]] = {}
+        for app, proc in tgt.items():
+            for eq in get_equivalent_process_names(proc):
+                proc_to_app[eq] = (app, proc)
+        import time as _tm
+        for pname, hwnd, kind, ev_mono in events:
+            match = proc_to_app.get(pname)
+            if match is None:
+                continue
+            app, proc = match
+            if not self.monitoring or dispatch_kw["token"] != self._monitor_generation:
+                break
+            if flash_detector.record_event(app, hwnd, kind, ev_mono):
+                self._record_diagnostic_event(
+                    "window_flash_trigger", app=app, process=proc, trigger="flash",
+                )
+                self._dispatch_notification_trigger(
+                    app, proc, "flash",
+                    now=_tm.time(),
+                    now_mono=ev_mono,
+                    **dispatch_kw,
+                )
+
     def _run_mon(self, token):
         import comtypes.client, time as _tm
         comtypes.CoInitialize()
         la = {}; lv = {}; th = 0.01  # 冷却/每会话音量记录（跨循环保持）
-        while self.monitoring and token == self._monitor_generation:
-            s = load_settings()
-            pos = s.get("position", "右上"); dur = s.get("duration", 5)
-            cd = s.get("cooldown", 3); sound = s.get("sound_enabled", True)
-            from i18n import resolve_popup_message
-            pin = s.get("pin_until_click", False)
-            msg = resolve_popup_message(s.get("custom_message"), lang=s.get("language", "auto"))
-            style = s.get("banner_style", "auto"); rounded = s.get("banner_rounded", True)
-            icons = s.get("icons", {}); ico_chars = s.get("icon_chars", {})
-            ico_colors = s.get("icon_colors", {})
-            raw = s.get("targets", DEFAULTS["targets"])
-            disabled = {p.casefold() for p in s.get("disabled_targets", []) if isinstance(p, str)}
-            tgt = {name: proc for name, proc in raw.items()
-                   if not (get_equivalent_process_names(proc) & disabled)}
-            for stale_app in list(lv):
-                if stale_app not in tgt:
-                    self._clear_app_session_state(stale_app, lv)
-            # 补充新增的 app
-            for n in tgt:
-                if not isinstance(lv.get(n), dict): lv[n] = {}
-                if n not in la: la[n] = 0
+        flash_detector = FlashBurstDetector()
+        dedup = CrossSignalDeduplicator()
+        wake_ev = threading.Event()
+        flash_listener = None
+        try:
+            flash_listener = self._start_flash_listener(wake_ev)
+        except Exception:
+            flash_listener = None
+        self._flash_hook_available = bool(flash_listener is not None and flash_listener.available)
+        try:
+            while self.monitoring and token == self._monitor_generation:
+                s = load_settings()
+                pos = s.get("position", "右上"); dur = s.get("duration", 5)
+                cd = s.get("cooldown", 3)
+                from i18n import resolve_popup_message
+                pin = s.get("pin_until_click", False)
+                msg = resolve_popup_message(s.get("custom_message"), lang=s.get("language", "auto"))
+                style = s.get("banner_style", "auto"); rounded = s.get("banner_rounded", True)
+                icons = s.get("icons", {}); ico_chars = s.get("icon_chars", {})
+                ico_colors = s.get("icon_colors", {})
+                raw = s.get("targets", DEFAULTS["targets"])
+                disabled = {p.casefold() for p in s.get("disabled_targets", []) if isinstance(p, str)}
+                tgt = {name: proc for name, proc in raw.items()
+                       if not (get_equivalent_process_names(proc) & disabled)}
+                for stale_app in list(lv):
+                    if stale_app not in tgt:
+                        self._clear_app_session_state(stale_app, lv)
+                        flash_detector.clear_app(stale_app)
+                        dedup.clear_app(stale_app)
+                # 补充新增的 app
+                for n in tgt:
+                    if not isinstance(lv.get(n), dict): lv[n] = {}
+                    if n not in la: la[n] = 0
 
-            for _ in range(10):  # 每 ~2 秒重读一次设置
-                if not self.monitoring or token != self._monitor_generation: break
-                try:
+                dispatch_kw = dict(
+                    token=token, s=s, la=la, dedup=dedup, msg=msg, pos=pos,
+                    dur=dur, cd=cd, pin=pin, style=style, rounded=rounded,
+                    icons=icons, ico_chars=ico_chars, ico_colors=ico_colors,
+                )
+
+                for _ in range(20):  # 每 ~2 秒重读一次设置（100ms 采样更快捕获连发静音谷底）
+                    if not self.monitoring or token != self._monitor_generation: break
                     try:
-                        sessions = AudioUtilities.GetAllSessions()
-                    except Exception as e:
-                        self._log_app_event_throttled(
-                            "audio_get_sessions_failed",
-                            cooldown=180,
-                            error_type=type(e).__name__,
-                        )
-                        self._record_diagnostic_event(
-                            "audio_enumeration_failed", cooldown=30.0,
-                            reason="audio_enumeration_failed",
-                            error_type=type(e).__name__,
-                        )
-                        _tm.sleep(0.2)
-                        continue
-                    smap = self._collect_audio_sessions(sessions)
-                    self._audio_session_processes = set(smap)
-                    for app, proc in tgt.items():
-                        if not self.monitoring or token != self._monitor_generation:
-                            break
-                        if self._sample_app_sessions(app, proc, smap, lv, th):
-                            now = _tm.time()
-                            if now - la[app] < cd:
-                                self._record_diagnostic_event(
-                                    "notification_suppressed", app=app, process=proc,
-                                    reason="cooldown", cooldown_s=cd,
-                                )
-                                continue
-                            if self._is_dnd_active(s):
-                                self._record_diagnostic_event(
-                                    "notification_suppressed", app=app, process=proc,
-                                    reason="do_not_disturb",
-                                )
-                                la[app] = now
-                                continue
-                            if self._is_fullscreen_app_active():
-                                self._record_diagnostic_event(
-                                    "notification_suppressed", app=app, process=proc,
-                                    reason="fullscreen_active",
-                                )
-                                la[app] = now
-                                continue
+                        self._drain_flash_triggers(flash_listener, flash_detector, tgt, **dispatch_kw)
+                        try:
+                            sessions = AudioUtilities.GetAllSessions()
+                        except Exception as e:
+                            self._log_app_event_throttled(
+                                "audio_get_sessions_failed",
+                                cooldown=180,
+                                error_type=type(e).__name__,
+                            )
+                            self._record_diagnostic_event(
+                                "audio_enumeration_failed", cooldown=30.0,
+                                reason="audio_enumeration_failed",
+                                error_type=type(e).__name__,
+                            )
+                            self._wait_monitor_tick(wake_ev, flash_listener, flash_detector, tgt, dispatch_kw)
+                            continue
+                        smap = self._collect_audio_sessions(sessions)
+                        self._audio_session_processes = set(smap)
+                        for app, proc in tgt.items():
                             if not self.monitoring or token != self._monitor_generation:
                                 break
-                            is_foreground = self._app_is_foreground(proc)
-                            if is_foreground:
-                                self._record_diagnostic_event(
-                                    "notification_suppressed", app=app, process=proc,
-                                    reason="target_foreground", is_foreground=True,
+                            if self._sample_app_sessions(app, proc, smap, lv, th):
+                                self._dispatch_notification_trigger(
+                                    app, proc, "audio",
+                                    now=_tm.time(),
+                                    now_mono=_tm.monotonic(),
+                                    **dispatch_kw,
                                 )
-                                continue
-                            self._record_diagnostic_event(
-                                "popup_requested", app=app, process=proc,
-                                is_foreground=False,
-                            )
-                            try:
-                                popup_result = popup.show_popup(
-                                    app, msg, pos, dur if not pin else -1, sound,
-                                    style=style, rounded=rounded,
-                                    icon_char=ico_chars.get(app, ""),
-                                    icon_path=icons.get(app),
-                                    icon_color=ico_colors.get(app),
-                                    proc_name=proc,
-                                    popup_scale=s.get("popup_scale", 1.0),
-                                    custom_anchor=s.get("custom_anchor"),
-                                    stack_mode=s.get("stack_mode", "list"),
-                                    enter_animation=s.get("enter_animation", "pop"),
-                                    slide_direction=s.get("slide_direction", "auto"),
-                                    template=s.get("popup_template", "macos"),
-                                    translucent=s.get("popup_translucent", True),
-                                    blur_opacity=s.get("popup_blur_opacity", 30),
-                                    diagnostic_callback=lambda event, code=None, _app=app, _proc=proc: self._record_diagnostic_event(
-                                        event, app=_app, process=_proc, code=code,
-                                    ),
-                                )
-                                render_meta = {}
-                                if isinstance(popup_result, dict):
-                                    submission = popup_result.get("submission", "failed")
-                                    sound_result = popup_result.get("sound", "deferred")
-                                    raw_render = popup_result.get("render")
-                                    if isinstance(raw_render, dict):
-                                        for rkey in (
-                                            "template", "blur_mode", "blur_opacity",
-                                            "dark_glass", "animation", "stack_mode",
-                                            "dpi_scale", "popup_scale",
-                                        ):
-                                            if rkey in raw_render:
-                                                render_meta[rkey] = raw_render[rkey]
-                                else:
-                                    submission = "legacy_queued" if popup_result is not False else "failed"
-                                    sound_result = "deferred"
-                                self._record_diagnostic_event(
-                                    "popup_result", app=app, process=proc,
-                                    result=submission, **render_meta,
-                                )
-                                self._record_diagnostic_event(
-                                    "popup_sound_result", app=app, process=proc,
-                                    result=sound_result,
-                                )
-                                if submission != "failed":
-                                    self._log_stats(app)
-                                    la[app] = now
-                            except Exception as popup_exc:
-                                self._record_diagnostic_event(
-                                    "popup_result", app=app, process=proc,
-                                    result="failed", reason="popup_submission_failed",
-                                    error_type=type(popup_exc).__name__,
-                                )
-                                self._log_app_event_throttled(
-                                    "popup_submission_failed", cooldown=30,
-                                    key=proc, process_name=proc,
-                                    error_type=type(popup_exc).__name__,
-                                )
-                except Exception as e:
-                    self._log_app_event_throttled(
-                        "audio_monitor_loop_error",
-                        cooldown=180,
-                        error_type=type(e).__name__,
-                        error_message=str(e),
-                    )
-                _tm.sleep(0.2)
+                    except Exception as e:
+                        self._log_app_event_throttled(
+                            "audio_monitor_loop_error",
+                            cooldown=180,
+                            error_type=type(e).__name__,
+                            error_message=str(e),
+                        )
+                    self._wait_monitor_tick(wake_ev, flash_listener, flash_detector, tgt, dispatch_kw)
+        finally:
+            self._flash_hook_available = False
+            if flash_listener is not None:
+                try:
+                    flash_listener.stop()
+                except Exception:
+                    pass
+
+    def _wait_monitor_tick(self, wake_ev, flash_listener, flash_detector, tgt, dispatch_kw):
+        """Wait ~100ms between audio polls while waking instantly (<5ms) on HSHELL_FLASH."""
+        import time as _tm
+        # Preserve mocked time.sleep stepping in deterministic unit tests.
+        if _tm.sleep is not _ORIG_TIME_SLEEP or flash_listener is None or not flash_listener.available:
+            _tm.sleep(0.1)
+            return
+        deadline = _tm.monotonic() + 0.1
+        while self.monitoring and dispatch_kw["token"] == self._monitor_generation:
+            rem = deadline - _tm.monotonic()
+            if rem <= 0:
+                break
+            if wake_ev.wait(rem):
+                wake_ev.clear()
+                self._drain_flash_triggers(flash_listener, flash_detector, tgt, **dispatch_kw)

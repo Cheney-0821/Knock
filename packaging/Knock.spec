@@ -45,6 +45,7 @@ a = Analysis(
         'popup_layout_editor',
         'popup_glass',
         'popup_gpu_blur',
+        'window_flash_monitor',
         *_uia_hiddenimports,
     ],
     hookspath=[os.path.join(_root, 'packaging', 'hooks')],

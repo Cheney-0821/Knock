@@ -109,7 +109,6 @@ public sealed class CoreSnapshot
     [JsonPropertyName("banner_style")] public string BannerStyle { get; set; } = "auto";
     [JsonPropertyName("layout_editor_open")] public bool LayoutEditorOpen { get; set; }
     [JsonPropertyName("duration")] public int Duration { get; set; } = 5;
-    [JsonPropertyName("sound_enabled")] public bool SoundEnabled { get; set; }
     [JsonPropertyName("pin_until_click")] public bool PinUntilClick { get; set; }
     [JsonPropertyName("dnd_enabled")] public bool DndEnabled { get; set; }
     [JsonPropertyName("dnd_start")] public string DndStart { get; set; } = "09:00";

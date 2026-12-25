@@ -95,6 +95,7 @@ class DiagnosticsReportTests(unittest.TestCase):
                     "native_enabled": True,
                     "backend_alive": True,
                     "gpu_blur_available": True,
+                    "flash_hook_available": True,
                     "last_render": {
                         "template": "win11",
                         "theme": "dark",
@@ -112,7 +113,7 @@ class DiagnosticsReportTests(unittest.TestCase):
             )
             self.assertIn("外观配置：样式=win11 主题=auto(dark) 磨砂=开(30%)", text)
             self.assertIn("位置=自定义(已自定义) 缩放=115% 排布=list 动画=pop", text)
-            self.assertIn("渲染状态：原生弹窗=开 GPU实时模糊=可用 最近渲染=win11/gpu/30%/dark_glass=是/anim=pop/dpi=1.5/628x162", text)
+            self.assertIn("渲染状态：原生弹窗=开 GPU实时模糊=可用 窗口闪烁监听=可用 最近渲染=win11/gpu/30%/dark_glass=是/anim=pop/dpi=1.5/628x162", text)
             self.assertNotIn("SECRET_MSG", text)
             self.assertNotIn("DISPLAY_PRIVATE", text)
 

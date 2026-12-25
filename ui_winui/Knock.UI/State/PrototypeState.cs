@@ -26,7 +26,6 @@ public sealed class PrototypeState
     public string BannerStyle { get; private set; } = "auto";
     public bool LayoutEditorOpen { get; private set; }
     public int DurationSeconds { get; private set; } = 5;
-    public bool SoundEnabled { get; private set; }
     public bool PinUntilClick { get; private set; }
     public int ThemeSelection { get; set; }
     public string LanguagePreference { get; private set; } = "auto";
@@ -76,7 +75,6 @@ public sealed class PrototypeState
             };
             LayoutEditorOpen = snapshot.LayoutEditorOpen;
             DurationSeconds = Math.Clamp(snapshot.Duration, 1, 10);
-            SoundEnabled = snapshot.SoundEnabled;
             PinUntilClick = snapshot.PinUntilClick;
             QuietEnabled = snapshot.DndEnabled;
             QuietStart = ParseTime(snapshot.DndStart, new TimeSpan(9, 0, 0));

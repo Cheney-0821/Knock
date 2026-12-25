@@ -78,7 +78,6 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
 
         DurationSlider.Value = _state.DurationSeconds;
         DurationText.Text = Loc.F("common.seconds_fmt", _state.DurationSeconds);
-        SoundToggle.IsOn = _state.SoundEnabled;
         PinToggle.IsOn = _state.PinUntilClick;
         RefreshDurationAvailability();
         UpdatePositionSummary();
@@ -140,10 +139,6 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
 
         DisplaySectionHeader.Text = Loc.T("appearance.section_header");
         DurationCard.Header = Loc.T("appearance.duration_header");
-        SoundCard.Header = Loc.T("appearance.sound_header");
-        SoundCard.Description = Loc.T("appearance.sound_desc");
-        SoundToggle.OnContent = Loc.T("common.on");
-        SoundToggle.OffContent = Loc.T("common.off");
         PinCard.Header = Loc.T("appearance.pin_header");
         PinCard.Description = Loc.T("appearance.pin_desc");
         PinToggle.OnContent = Loc.T("common.on");
@@ -297,11 +292,6 @@ public sealed partial class AppearancePage : Page, IBackendRefreshable
                 await SaveAsync("duration", duration);
         }
         catch (TaskCanceledException) { }
-    }
-
-    private async void SoundToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (!_initializing) await SaveAsync("sound_enabled", SoundToggle.IsOn);
     }
 
     private async void PinToggle_Toggled(object sender, RoutedEventArgs e)

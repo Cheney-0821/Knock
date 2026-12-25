@@ -65,7 +65,7 @@ class Stage3A6DependencyTrimTests(unittest.TestCase):
             self.assertNotIn("</controls:SettingsCard>", text)
             self.assertIn("using:Knock.UI.Controls", text)
             total += text.count("<controls:LocalSettingsCard")
-        self.assertEqual(total, 12)
+        self.assertEqual(total, 11)
 
     def test_local_card_exposes_header_description_and_content(self) -> None:
         xaml = ET.parse(UI / "Controls" / "LocalSettingsCard.xaml").getroot()

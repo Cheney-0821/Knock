@@ -270,14 +270,22 @@ class AudioDiagnosticLogTests(unittest.TestCase):
             log = AppLog(tmp)
             log.record_diagnostic(
                 "notification_suppressed", app="微信", process="Weixin.exe",
-                reason="fullscreen_active",
+                reason="fullscreen_active", trigger="flash",
+            )
+            log.record_diagnostic(
+                "window_flash_trigger", app="微信", process="Weixin.exe",
+                trigger="flash",
+            )
+            log.record_diagnostic(
+                "notification_suppressed", app="微信", process="Weixin.exe",
+                reason="cross_signal_dedup", trigger="audio",
             )
             log.record_diagnostic(
                 "popup_gpu_blur_fallback", app="微信", process="Weixin.exe",
             )
             log.record_diagnostic(
                 "popup_result", app="微信", process="Weixin.exe",
-                result="native_accepted", template="macos", blur_mode="gpu",
+                result="native_accepted", trigger="flash", template="macos", blur_mode="gpu",
                 blur_opacity=30, dark_glass=True, animation="pop",
                 stack_mode="list", dpi_scale=1.5, popup_scale=1.0,
                 window_title="SECRET_CHAT",
@@ -294,7 +302,8 @@ class AudioDiagnosticLogTests(unittest.TestCase):
                     "custom_message": "SECRET_MSG",
                 },
                 render_state={
-                    "native_enabled": True, "backend_alive": True, "gpu_blur_available": True,
+                    "native_enabled": True, "backend_alive": True,
+                    "gpu_blur_available": True, "flash_hook_available": True,
                     "last_render": {
                         "template": "macos", "theme": "light", "translucent": True,
                         "blur_mode": "gpu", "blur_opacity": 30, "dark_glass": False,
@@ -309,20 +318,26 @@ class AudioDiagnosticLogTests(unittest.TestCase):
                 self.assertEqual(manifest["appearance"]["blur_opacity"], 30)
                 self.assertNotIn("custom_message", manifest["appearance"])
                 self.assertTrue(manifest["render_state"]["gpu_blur_available"])
+                self.assertTrue(manifest["render_state"]["flash_hook_available"])
                 self.assertEqual(manifest["render_state"]["last_render"]["blur_mode"], "gpu")
 
                 events = [json.loads(x) for x in archive.read("events/audio_diagnostics.jsonl").decode("utf-8").splitlines()]
                 self.assertEqual(
-                    ["notification_suppressed", "popup_gpu_blur_fallback", "popup_result"],
+                    ["notification_suppressed", "window_flash_trigger", "notification_suppressed", "popup_gpu_blur_fallback", "popup_result"],
                     [e["event"] for e in events],
                 )
                 self.assertEqual(events[0].get("reason"), "fullscreen_active")
-                self.assertEqual(events[2].get("blur_mode"), "gpu")
-                self.assertEqual(events[2].get("blur_opacity"), 30)
-                self.assertTrue(events[2].get("dark_glass"))
-                self.assertEqual(events[2].get("animation"), "pop")
-                self.assertEqual(events[2].get("dpi_scale"), 1.5)
-                self.assertNotIn("window_title", events[2])
+                self.assertEqual(events[0].get("trigger"), "flash")
+                self.assertEqual(events[1].get("trigger"), "flash")
+                self.assertEqual(events[2].get("reason"), "cross_signal_dedup")
+                self.assertEqual(events[2].get("trigger"), "audio")
+                self.assertEqual(events[4].get("trigger"), "flash")
+                self.assertEqual(events[4].get("blur_mode"), "gpu")
+                self.assertEqual(events[4].get("blur_opacity"), 30)
+                self.assertTrue(events[4].get("dark_glass"))
+                self.assertEqual(events[4].get("animation"), "pop")
+                self.assertEqual(events[4].get("dpi_scale"), 1.5)
+                self.assertNotIn("window_title", events[4])
 
                 report = archive.read("diagnostics.txt").decode("utf-8")
                 self.assertIn("外观配置：", report)
