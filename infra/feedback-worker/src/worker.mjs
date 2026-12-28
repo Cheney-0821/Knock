@@ -1,6 +1,10 @@
 // Knock Diagnostic Feedback Worker.
-// No secrets and no public read/download endpoint. Runtime: Cloudflare Workers.
-// Contract: GET /health, POST /api/feedback (multipart/form-data).
+// No secrets, no admin write endpoints, and no public access to uploaded ZIPs.
+// Runtime: Cloudflare Workers.
+// Contract:
+//   GET  /health
+//   POST /api/feedback                     (multipart/form-data)
+//   GET  /api/feedback/{uuid-v4}/status    (read-only anonymous status receipt)
 
 const MAX_ZIP_BYTES = 16 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_ZIP_BYTES + 64 * 1024;
@@ -8,9 +12,15 @@ const MAX_DESCRIPTION_CHARS = 300;
 const MAX_DESCRIPTION_BYTES = 900;
 const MAX_EMAIL_CHARS = 254;
 const MAX_VERSION_CHARS = 48;
+const MAX_REPLY_CHARS = 500;
 const MAX_BUCKET_BYTES = 1024 * 1024 * 1024; // soft budget: ~1 GiB for this private bucket
 const MAX_BUCKET_OBJECTS = 1000;
 const RETENTION_DAYS = 14;
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const STATUS_PATH_RE = /^\/api\/feedback\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/status$/i;
+const ALLOWED_REPLY_STATUSES = new Set(['unreplied', 'fixing', 'fixed', 'accepted', 'declined']);
+const STATUS_ALIASES = { received: 'unreplied', investigating: 'fixing', replied: 'accepted' };
+const SEMVER_RE = /^\d+(?:\.\d+){1,3}$/;
 
 class FeedbackHttpError extends Error {
   constructor(code, status, message) {
@@ -32,14 +42,14 @@ function respond(body, status = 200, extra = {}) {
   });
 }
 
-function logSafeFeedbackOutcome(status, reason) {
+function logSafeFeedbackOutcome(status, reason, route = 'api_feedback', method = 'POST') {
   // Persist only fixed route/method/status/reason fields. Never log IP, headers,
   // request IDs, filenames, email, descriptions, ZIP bytes, or exception text.
   try {
     console.log({
       event: 'feedback.request',
-      route: 'api_feedback',
-      method: 'POST',
+      route,
+      method,
       status,
       reason,
     });
@@ -244,11 +254,72 @@ async function handleUpload(request, env) {
   }, 201);
 }
 
+async function handleStatus(request, env, feedbackId) {
+  if (!env.DIAGNOSTICS_BUCKET) {
+    throw new FeedbackHttpError('SERVICE_UNAVAILABLE', 503);
+  }
+  const normalizedId = feedbackId.toLowerCase();
+  if (!UUID_V4_RE.test(normalizedId)) {
+    throw new FeedbackHttpError('INVALID_FEEDBACK_ID', 400);
+  }
+  if (env.STATUS_LIMITER && typeof env.STATUS_LIMITER.limit === 'function') {
+    const sourceIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const ipDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`knock-status-ip:${sourceIp}`));
+    const ipKey = [...new Uint8Array(ipDigest)].map(x => x.toString(16).padStart(2, '0')).join('');
+    await checkLimiter(env.STATUS_LIMITER, ipKey);
+  }
+  // Never probe uploaded ZIPs on GET: only read explicit replies/{id}.json receipts.
+  // Any valid UUIDv4 without a reply returns identical { status: 'unreplied' } (zero oracle).
+  const obj = await env.DIAGNOSTICS_BUCKET.get(`replies/${normalizedId}.json`);
+  if (!obj) {
+    return respond({ feedbackId: normalizedId, status: 'unreplied' }, 200);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(await obj.text());
+  } catch {
+    return respond({ feedbackId: normalizedId, status: 'unreplied' }, 200);
+  }
+  const rawStatus = typeof parsed?.status === 'string' ? parsed.status.trim().toLowerCase() : '';
+  const mappedStatus = STATUS_ALIASES[rawStatus] || rawStatus;
+  const status = ALLOWED_REPLY_STATUSES.has(mappedStatus) ? mappedStatus : 'unreplied';
+  const payload = { feedbackId: normalizedId, status };
+  if (typeof parsed?.fixedInVersion === 'string' && SEMVER_RE.test(parsed.fixedInVersion.trim())) {
+    payload.fixedInVersion = parsed.fixedInVersion.trim();
+  }
+  if (typeof parsed?.reply === 'string' && parsed.reply.trim()) {
+    payload.reply = parsed.reply.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, MAX_REPLY_CHARS);
+  }
+  if (typeof parsed?.updatedAt === 'string' && parsed.updatedAt.length <= 40) {
+    payload.updatedAt = parsed.updatedAt;
+  }
+  return respond(payload, 200);
+}
+
 export default {
   async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
     if (request.method === 'GET' && pathname === '/health') {
       return respond({ status: 'ok', service: 'knock-feedback-upload', protocol: 'multipart-v1' });
+    }
+    const statusMatch = STATUS_PATH_RE.exec(pathname);
+    if (statusMatch) {
+      if (request.method !== 'GET') {
+        return respond({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET' });
+      }
+      try {
+        const response = await handleStatus(request, env, statusMatch[1]);
+        logSafeFeedbackOutcome(response.status, 'OK', 'api_feedback_status', 'GET');
+        return response;
+      } catch (error) {
+        if (error instanceof FeedbackHttpError) {
+          logSafeFeedbackOutcome(error.status, error.code, 'api_feedback_status', 'GET');
+          return respond({ error: error.code }, error.status,
+            error.status === 429 ? { 'Retry-After': '60' } : {});
+        }
+        logSafeFeedbackOutcome(503, 'UNEXPECTED_ERROR', 'api_feedback_status', 'GET');
+        return respond({ error: 'SERVICE_UNAVAILABLE' }, 503);
+      }
     }
     if (pathname !== '/api/feedback') {
       return respond({ error: 'NOT_FOUND' }, 404);
@@ -258,15 +329,15 @@ export default {
     }
     try {
       const response = await handleUpload(request, env);
-      logSafeFeedbackOutcome(response.status, response.status === 201 ? 'ACCEPTED' : 'REJECTED');
+      logSafeFeedbackOutcome(response.status, response.status === 201 ? 'ACCEPTED' : 'REJECTED', 'api_feedback', 'POST');
       return response;
     } catch (error) {
       if (error instanceof FeedbackHttpError) {
-        logSafeFeedbackOutcome(error.status, error.code);
+        logSafeFeedbackOutcome(error.status, error.code, 'api_feedback', 'POST');
         return respond({ error: error.code }, error.status,
           error.status === 429 ? { 'Retry-After': '60' } : {});
       }
-      logSafeFeedbackOutcome(503, 'UNEXPECTED_ERROR');
+      logSafeFeedbackOutcome(503, 'UNEXPECTED_ERROR', 'api_feedback', 'POST');
       return respond({ error: 'SERVICE_UNAVAILABLE' }, 503);
     }
   },

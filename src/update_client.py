@@ -61,6 +61,20 @@ class UpdateCancelledError(UpdateError):
 
 
 @dataclasses.dataclass(frozen=True)
+class ReleaseNotice:
+    """Optional lightweight announcement attached to latest.json (hidden when omitted)."""
+    id: str
+    title: str
+    body: str = ""
+    title_en: str = ""
+    body_en: str = ""
+    level: str = "info"  # "info" | "warning"
+    url: str = ""
+    min_version: str = ""
+    max_version: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
 class ReleaseInfo:
     """Immutable representation of a validated release candidate."""
     version: str
@@ -69,6 +83,7 @@ class ReleaseInfo:
     size: int
     notes: str = ""
     notes_url: str = ""
+    notice: ReleaseNotice | None = None
 
 
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -157,6 +172,53 @@ def validate_installer_url(url: str, expected_version: str) -> None:
         )
 
 
+_NOTICE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_NOTICE_ALLOWED_HOSTS = frozenset({"knock.cheneylab.cn", "github.com", "msg.cheneylab.cn"})
+
+
+def _parse_optional_notice(raw_notice: Any) -> ReleaseNotice | None:
+    """Parse optional announcement payload defensively — malformed notice never blocks updates."""
+    if not isinstance(raw_notice, dict):
+        return None
+    nid = raw_notice.get("id")
+    title = raw_notice.get("title")
+    if not isinstance(nid, str) or not _NOTICE_ID_RE.fullmatch(nid.strip()):
+        return None
+    if not isinstance(title, str) or not title.strip():
+        return None
+    body = raw_notice.get("body", "")
+    body = body.strip()[:600] if isinstance(body, str) else ""
+    title_en = raw_notice.get("title_en", "")
+    title_en = title_en.strip()[:160] if isinstance(title_en, str) else ""
+    body_en = raw_notice.get("body_en", "")
+    body_en = body_en.strip()[:600] if isinstance(body_en, str) else ""
+    level = raw_notice.get("level", "info")
+    level = level.strip().lower() if isinstance(level, str) else "info"
+    if level not in ("info", "warning"):
+        level = "info"
+    url = ""
+    raw_url = raw_notice.get("url", "")
+    if isinstance(raw_url, str) and raw_url.strip():
+        parsed = urllib.parse.urlsplit(raw_url.strip())
+        if parsed.scheme == "https" and (parsed.hostname or "").lower() in _NOTICE_ALLOWED_HOSTS:
+            url = raw_url.strip()
+    min_ver = raw_notice.get("min_version", "")
+    min_ver = min_ver.strip() if isinstance(min_ver, str) and VERSION_RE.fullmatch(min_ver.strip()) else ""
+    max_ver = raw_notice.get("max_version", "")
+    max_ver = max_ver.strip() if isinstance(max_ver, str) and VERSION_RE.fullmatch(max_ver.strip()) else ""
+    return ReleaseNotice(
+        id=nid.strip(),
+        title=title.strip()[:160],
+        body=body,
+        title_en=title_en,
+        body_en=body_en,
+        level=level,
+        url=url,
+        min_version=min_ver,
+        max_version=max_ver,
+    )
+
+
 def parse_manifest(raw: bytes) -> ReleaseInfo:
     """
     Parse and strictly validate raw JSON manifest bytes into ReleaseInfo.
@@ -236,6 +298,9 @@ def parse_manifest(raw: bytes) -> ReleaseInfo:
         if parsed_notes.hostname not in ("msg.cheneylab.cn", "cheney-0821.github.io"):
             raise UpdateManifestError(f"Manifest 'notes_url' host unrecognized: {parsed_notes.hostname!r}")
 
+    # 7. notice (optional lightweight announcement)
+    notice = _parse_optional_notice(data.get("notice"))
+
     return ReleaseInfo(
         version=version,
         url=url,
@@ -243,6 +308,7 @@ def parse_manifest(raw: bytes) -> ReleaseInfo:
         size=size,
         notes=notes,
         notes_url=notes_url,
+        notice=notice,
     )
 
 

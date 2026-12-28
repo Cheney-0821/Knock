@@ -29,6 +29,7 @@ from update_delivery_service import UpdateDeliveryService
 from update_handoff import launch_update_handoff
 from background_update import initial_delay, next_delay
 from network_cost import allows_background_download
+from feedback_history import FeedbackStatusService
 
 
 class HeadlessCore(MonitorCoreMixin):
@@ -56,6 +57,11 @@ class HeadlessCore(MonitorCoreMixin):
             _DATA_DIR, on_completed=self._background_check_completed)
         self._update_downloader = UpdateDeliveryService(
             _DATA_DIR, on_ready=self._download_ready)
+        self._feedback_service = FeedbackStatusService(
+            _DATA_DIR,
+            current_version=APP_VERSION,
+            on_newly_resolved=self._on_feedback_resolved,
+        )
         self._was_upgraded = self._update_checker.was_upgraded
         self._launch_initial = self._launch_initial or self._was_upgraded
         update_meta = self._update_checker.store.load()
@@ -80,6 +86,10 @@ class HeadlessCore(MonitorCoreMixin):
     def _background_check_completed(self, result, release):
         self._next_update_result_due = next_delay(
             failed=result == 'check_failed', jitter_seconds=random.uniform(0, 900))
+        try:
+            self._feedback_service.start_refresh()
+        except Exception:
+            pass
         if result != 'check_failed':
             self._update_downloader.align_checked_release(
                 release if result == 'update_available' else None)
@@ -97,6 +107,53 @@ class HeadlessCore(MonitorCoreMixin):
 
     def _download_ready(self, release):
         self._commands.put(('update_ready_notification', release.version))
+
+    def _on_feedback_resolved(self, resolved_items):
+        if resolved_items:
+            self._commands.put(('feedback_resolved_notification', list(resolved_items)))
+
+    def _notify_feedback_resolved(self, resolved_items):
+        # If the What's New dialog is already queued for this version, show the
+        # resolution highlight inside that dialog instead of popping twice.
+        if self._update_checker.store.pending_whats_new_version(APP_VERSION) == APP_VERSION:
+            return
+        ids = [item.get('feedback_id') for item in resolved_items if item.get('feedback_id')]
+        if not ids:
+            return
+        self._feedback_service.mark_resolved_notified(ids)
+        try:
+            import popup
+            from popup_glass import DEFAULT_BLUR_OPACITY
+            s = dict(self.cfg)
+            icon_path = None
+            for cand in (os.path.join(_BASE, 'app.ico'), os.path.join(_BASE, 'assets', 'app.ico')):
+                if os.path.isfile(cand):
+                    icon_path = cand
+                    break
+            body = t('popup.feedback_fixed_fmt', APP_VERSION)
+            popup.show_popup(
+                'Knock',
+                body,
+                position=s.get('position', '右上'),
+                duration=8,
+                sound=False,
+                style=s.get('banner_style', 'auto'),
+                rounded=s.get('banner_rounded', True),
+                icon_char='K',
+                icon_path=icon_path,
+                icon_color='#0067C0',
+                proc_name=None,
+                popup_scale=s.get('popup_scale', 1.0),
+                custom_anchor=s.get('custom_anchor'),
+                stack_mode=s.get('stack_mode', 'list'),
+                enter_animation=s.get('enter_animation', 'pop'),
+                slide_direction=s.get('slide_direction', 'auto'),
+                template=s.get('popup_template', 'macos'),
+                translucent=s.get('popup_translucent', True),
+                blur_opacity=s.get('popup_blur_opacity', DEFAULT_BLUR_OPACITY),
+            )
+        except Exception:
+            pass
 
     def set_language(self, preference: str):
         pref = normalize_preference(preference)
@@ -373,6 +430,10 @@ class HeadlessCore(MonitorCoreMixin):
             # The upgraded binary opens WinUI through _launch_initial above.
             # Do not show a separate OS success dialog over the new window.
             self._app_log.record('update_completed_after_version_change', version=APP_VERSION)
+            try:
+                self._feedback_service.start_refresh(force=True)
+            except Exception:
+                pass
         try:
             while not self._stop_event.wait(0.04):
                 # Installer shutdown takes priority over UI activations and RPC writes.
@@ -405,6 +466,9 @@ class HeadlessCore(MonitorCoreMixin):
                     elif (isinstance(command, tuple) and len(command) == 2
                           and command[0] == 'update_ready_notification'):
                         self._notify_update_ready(command[1])
+                    elif (isinstance(command, tuple) and len(command) == 2
+                          and command[0] == 'feedback_resolved_notification'):
+                        self._notify_feedback_resolved(command[1])
                     elif (isinstance(command, tuple) and len(command) == 3
                           and command[0] == 'install_update'):
                         self._begin_update_handoff(command[1], command[2])

@@ -15,6 +15,7 @@
   ],
   "ratelimits": [
     { "name": "IP_UPLOAD_LIMITER", "namespace_id": "YOUR_IP_RATE_LIMIT_NAMESPACE_ID", "simple": { "limit": 2, "period": 60 } },
-    { "name": "GLOBAL_UPLOAD_LIMITER", "namespace_id": "YOUR_GLOBAL_RATE_LIMIT_NAMESPACE_ID", "simple": { "limit": 4, "period": 60 } }
+    { "name": "GLOBAL_UPLOAD_LIMITER", "namespace_id": "YOUR_GLOBAL_RATE_LIMIT_NAMESPACE_ID", "simple": { "limit": 4, "period": 60 } },
+    { "name": "STATUS_LIMITER", "namespace_id": "YOUR_STATUS_RATE_LIMIT_NAMESPACE_ID", "simple": { "limit": 30, "period": 60 } }
   ]
 }

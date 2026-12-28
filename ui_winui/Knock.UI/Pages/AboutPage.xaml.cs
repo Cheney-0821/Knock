@@ -1,10 +1,14 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Ellipse = Microsoft.UI.Xaml.Shapes.Ellipse;
 using Microsoft.UI.Dispatching;
 using Knock.UI.State;
 using Knock.UI.Services;
@@ -19,6 +23,7 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
     private bool _initializing = true;
     private readonly DispatcherQueueTimer _updateRefreshTimer;
     private bool _polling;
+    private string _feedbackRenderKey = string.Empty;
 
     public AboutPage()
     {
@@ -111,6 +116,7 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         AppSummaryText.Text = Loc.T("about.summary");
         GitHubLinkButton.Content = Loc.T("about.link_github");
         WebsiteLinkButton.Content = Loc.T("about.link_website");
+        ChangelogLinkButton.Content = Loc.T("about.changelog_btn");
         VersionSectionHeader.Text = Loc.T("about.version_section");
         AutoDownloadTitleText.Text = Loc.T("about.auto_download_header");
         AutoDownloadDescText.Text = Loc.T("about.auto_download_desc");
@@ -137,6 +143,162 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
         FeedbackCard.Header = Loc.T("about.feedback_header");
         FeedbackCard.Description = Loc.T("about.feedback_desc");
         FeedbackButton.Content = Loc.T("about.feedback_btn");
+        MyFeedbackHeaderText.Text = Loc.T("about.my_feedback_header");
+    }
+
+    private async void OpenChangelog_Click(object sender, RoutedEventArgs e)
+    {
+        if (MainWindow.CurrentWindow is not null)
+        {
+            await MainWindow.CurrentWindow.ShowChangelogDialogAsync();
+        }
+    }
+
+    private async void RefreshFeedback_Click(object sender, RoutedEventArgs e)
+    {
+        var window = MainWindow.CurrentWindow;
+        if (window is null) return;
+        RefreshFeedbackButton.IsEnabled = false;
+        RefreshFeedbackButton.Content = Loc.T("about.my_feedback_refreshing");
+        await window.RunCommandAsync("refresh_feedback_status");
+    }
+
+    private static Brush? TryGetBrush(string key) =>
+        Application.Current.Resources.TryGetValue(key, out var val) && val is Brush b ? b : null;
+
+    private void RefreshMyFeedbackSection()
+    {
+        var items = _state.FeedbackHistory;
+        if (items.Count == 0)
+        {
+            MyFeedbackExpander.Visibility = Visibility.Collapsed;
+            _feedbackRenderKey = string.Empty;
+            return;
+        }
+        MyFeedbackExpander.Visibility = Visibility.Visible;
+        MyFeedbackDescText.Text = Loc.F("about.my_feedback_desc_fmt", items.Count.ToString());
+        RefreshFeedbackButton.IsEnabled = !_state.FeedbackRefreshing;
+        RefreshFeedbackButton.Content = _state.FeedbackRefreshing
+            ? Loc.T("about.my_feedback_refreshing")
+            : Loc.T("about.my_feedback_refresh");
+
+        var keyBuilder = new StringBuilder(_state.ResolvedLanguage);
+        foreach (var it in items)
+        {
+            keyBuilder.Append('|').Append(it.FeedbackId).Append(':').Append(it.Status)
+                .Append(':').Append(it.FixedInVersion ?? "").Append(':').Append(it.Reply ?? "");
+        }
+        string renderKey = keyBuilder.ToString();
+        if (renderKey == _feedbackRenderKey) return;
+        _feedbackRenderKey = renderKey;
+
+        MyFeedbackListPanel.Children.Clear();
+        foreach (var item in items)
+        {
+            var cardStack = new StackPanel { Spacing = 6 };
+
+            var topRow = new Grid { ColumnSpacing = 10 };
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string shortId = item.FeedbackId.Length >= 8 ? item.FeedbackId[..8] : item.FeedbackId;
+            var metaText = new TextBlock
+            {
+                Text = Loc.F("about.my_feedback_meta_fmt", shortId, string.IsNullOrWhiteSpace(item.Version) ? "-" : item.Version),
+                FontSize = 12,
+                Foreground = TryGetBrush("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(metaText, 0);
+            topRow.Children.Add(metaText);
+
+            string statusKey = item.Status switch
+            {
+                "fixed" => "about.my_feedback_status_fixed",
+                "fixing" or "investigating" => "about.my_feedback_status_fixing",
+                "accepted" or "replied" => "about.my_feedback_status_accepted",
+                "declined" => "about.my_feedback_status_declined",
+                _ => "about.my_feedback_status_unreplied",
+            };
+            string dotBrushKey = item.Status switch
+            {
+                "fixed" => "SystemFillColorSuccessBrush",
+                "fixing" or "investigating" => "SystemFillColorCautionBrush",
+                "accepted" or "replied" => "AccentFillColorDefaultBrush",
+                _ => "TextFillColorTertiaryBrush",
+            };
+            var statusRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            statusRow.Children.Add(new Ellipse
+            {
+                Width = 6,
+                Height = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Fill = TryGetBrush(dotBrushKey),
+            });
+            statusRow.Children.Add(new TextBlock
+            {
+                Text = Loc.T(statusKey),
+                FontSize = 12,
+                Foreground = TryGetBrush("TextFillColorSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            Grid.SetColumn(statusRow, 1);
+            topRow.Children.Add(statusRow);
+            cardStack.Children.Add(topRow);
+
+            cardStack.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(item.Summary)
+                    ? Loc.T("about.my_feedback_no_summary")
+                    : item.Summary,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = string.IsNullOrWhiteSpace(item.Summary)
+                    ? TryGetBrush("TextFillColorTertiaryBrush")
+                    : TryGetBrush("TextFillColorPrimaryBrush"),
+            });
+
+            if (!string.IsNullOrWhiteSpace(item.Reply))
+            {
+                var replyStack = new StackPanel { Spacing = 2 };
+                replyStack.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("about.my_feedback_reply_label"),
+                    FontSize = 11,
+                    Foreground = TryGetBrush("TextFillColorTertiaryBrush"),
+                });
+                replyStack.Children.Add(new TextBlock
+                {
+                    Text = item.Reply,
+                    FontSize = 12.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = TryGetBrush("TextFillColorSecondaryBrush"),
+                });
+                cardStack.Children.Add(new Border
+                {
+                    BorderThickness = new Thickness(2, 0, 0, 0),
+                    BorderBrush = TryGetBrush("ControlStrongStrokeColorDefaultBrush"),
+                    Padding = new Thickness(10, 2, 0, 2),
+                    Margin = new Thickness(0, 2, 0, 0),
+                    Child = replyStack,
+                });
+            }
+
+            MyFeedbackListPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(14, 11, 14, 11),
+                BorderThickness = new Thickness(1),
+                BorderBrush = TryGetBrush("CardStrokeColorDefaultBrush"),
+                Background = TryGetBrush("CardBackgroundFillColorDefaultBrush"),
+                Child = cardStack,
+            });
+        }
     }
 
     public void RefreshFromState()
@@ -199,6 +361,7 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
             }
         };
         UpdateStatusText.Text = string.IsNullOrWhiteSpace(statusText) ? Loc.T("about.check_update_desc") : statusText;
+        RefreshMyFeedbackSection();
     }
 
     private async void AutoDownloadCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -505,7 +668,7 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
             try
             {
                 string version = string.IsNullOrWhiteSpace(_state.Update.CurrentVersion)
-                    ? "1.7.2"
+                    ? "1.8.0"
                     : _state.Update.CurrentVersion;
                 var res = await _feedbackUploader.UploadAsync(
                     bundlePath,
@@ -518,7 +681,24 @@ public sealed partial class AboutPage : Page, IBackendRefreshable
                 if (res.Success)
                 {
                     submitted = true;
-                    resultText.Text = Loc.F("about.feedback_success_fmt", res.FeedbackId ?? requestId.ToString("D"));
+                    string fid = res.FeedbackId ?? requestId.ToString("D");
+                    resultText.Text = Loc.F("about.feedback_success_fmt", fid);
+                    if (MainWindow.CurrentWindow is not null)
+                    {
+                        try
+                        {
+                            await MainWindow.CurrentWindow.RunCommandAsync("record_feedback_submission", new
+                            {
+                                feedback_id = fid,
+                                version,
+                                summary = descBox.Text?.Trim() ?? string.Empty,
+                            });
+                        }
+                        catch (Exception)
+                        {
+                            // Local receipt persistence is best-effort and never invalidates a submitted upload.
+                        }
+                    }
                 }
                 else
                 {

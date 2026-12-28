@@ -135,6 +135,32 @@ class SettingsBridgeAdapter:
             editor_open = popup_layout_editor.get_layout_editor().is_open
         except Exception:
             editor_open = False
+        resolved_lang = resolve_language(cfg.get('language', 'auto'))
+        fb_service = getattr(self.app, '_feedback_service', None)
+        feedback_history = fb_service.snapshot_items() if fb_service is not None else []
+        feedback_refreshing = bool(fb_service.refreshing) if fb_service is not None else False
+        active_notice = None
+        whats_new = None
+        if checker is not None and hasattr(checker, 'store'):
+            store = checker.store
+            if hasattr(store, 'visible_notice'):
+                active_notice = store.visible_notice(APP_VERSION, lang=resolved_lang)
+            if hasattr(store, 'pending_whats_new_version'):
+                pending_ver = store.pending_whats_new_version(APP_VERSION)
+                if pending_ver:
+                    from changelog_reader import get_release_changelog
+                    entry = get_release_changelog(pending_ver, lang=resolved_lang)
+                    resolved_fb = (
+                        fb_service.unnotified_resolved_items()
+                        if fb_service is not None else []
+                    )
+                    if entry is not None or resolved_fb:
+                        whats_new = {
+                            'version': pending_ver,
+                            'date': (entry or {}).get('date', ''),
+                            'sections': (entry or {}).get('sections', []),
+                            'resolved_feedback': resolved_fb,
+                        }
         return {
             'update': update,
             'monitoring': bool(self.app.monitoring),
@@ -158,12 +184,60 @@ class SettingsBridgeAdapter:
             'dnd_end': cfg.get('dnd_end', '18:00'),
             'dnd_days': list(cfg.get('dnd_days', list(range(7)))),
             'language': normalize_preference(cfg.get('language', 'auto')),
-            'resolved_language': resolve_language(cfg.get('language', 'auto')),
+            'resolved_language': resolved_lang,
+            'whats_new': whats_new,
+            'active_notice': active_notice,
+            'feedback_history': feedback_history,
+            'feedback_refreshing': feedback_refreshing,
         }
 
     def handle(self, request):
         action = request.get('action')
         if action == 'get_state':
+            return self.snapshot()
+        if action == 'get_changelog':
+            from changelog_reader import load_changelog_entries
+            state = self.snapshot()
+            state['changelog'] = load_changelog_entries(
+                lang=state.get('resolved_language', 'zh-CN'),
+                limit=12,
+            )
+            return state
+        if action == 'acknowledge_whats_new':
+            checker = getattr(self.app, '_update_checker', None)
+            if checker is not None and hasattr(checker, 'store') and hasattr(checker.store, 'mark_whats_new_seen'):
+                checker.store.mark_whats_new_seen(APP_VERSION)
+            fb_service = getattr(self.app, '_feedback_service', None)
+            fb_ids = request.get('feedback_ids')
+            if fb_service is not None and isinstance(fb_ids, list) and fb_ids:
+                fb_service.mark_resolved_notified(fb_ids)
+            return self.snapshot()
+        if action == 'record_feedback_submission':
+            fb_service = getattr(self.app, '_feedback_service', None)
+            if fb_service is None:
+                from feedback_history import FeedbackStatusService
+                from update_state import get_app_data_dir
+                log = getattr(self.app, '_app_log', None)
+                data_dir = getattr(log, 'data_dir', None) or get_app_data_dir()
+                fb_service = FeedbackStatusService(data_dir, current_version=APP_VERSION)
+                self.app._feedback_service = fb_service
+            fid = request.get('feedback_id')
+            ver = request.get('version') or APP_VERSION
+            summary = request.get('summary') or ''
+            fb_service.record_submission(fid, version=str(ver), summary=str(summary))
+            return self.snapshot()
+        if action == 'refresh_feedback_status':
+            fb_service = getattr(self.app, '_feedback_service', None)
+            if fb_service is not None:
+                fb_service.start_refresh(force=True)
+            return self.snapshot()
+        if action == 'dismiss_notice':
+            nid = request.get('notice_id')
+            if not isinstance(nid, str) or not nid.strip():
+                raise ValueError('invalid_notice_id')
+            checker = getattr(self.app, '_update_checker', None)
+            if checker is not None and hasattr(checker, 'store') and hasattr(checker.store, 'dismiss_notice'):
+                checker.store.dismiss_notice(nid.strip())
             return self.snapshot()
         if action == 'list_running_apps':
             from app_registration import list_running_desktop_apps

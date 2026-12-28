@@ -118,6 +118,55 @@ public sealed class CoreSnapshot
     [JsonPropertyName("resolved_language")] public string ResolvedLanguage { get; set; } = "";
     [JsonPropertyName("running_apps")] public System.Collections.Generic.List<CoreRunningApp>? RunningApps { get; set; }
     [JsonPropertyName("resolved_candidate")] public CoreResolvedCandidate? ResolvedCandidate { get; set; }
+    [JsonPropertyName("changelog")] public System.Collections.Generic.List<CoreChangelogEntry>? Changelog { get; set; }
+    [JsonPropertyName("whats_new")] public CoreWhatsNew? WhatsNew { get; set; }
+    [JsonPropertyName("active_notice")] public CoreNotice? ActiveNotice { get; set; }
+    [JsonPropertyName("feedback_history")] public System.Collections.Generic.List<CoreFeedbackItem>? FeedbackHistory { get; set; }
+    [JsonPropertyName("feedback_refreshing")] public bool FeedbackRefreshing { get; set; }
+}
+
+public sealed class CoreChangelogSection
+{
+    [JsonPropertyName("heading")] public string Heading { get; set; } = "";
+    [JsonPropertyName("items")] public System.Collections.Generic.List<string> Items { get; set; } = new();
+}
+
+public sealed class CoreChangelogEntry
+{
+    [JsonPropertyName("version")] public string Version { get; set; } = "";
+    [JsonPropertyName("date")] public string Date { get; set; } = "";
+    [JsonPropertyName("sections")] public System.Collections.Generic.List<CoreChangelogSection> Sections { get; set; } = new();
+}
+
+public sealed class CoreFeedbackItem
+{
+    [JsonPropertyName("feedback_id")] public string FeedbackId { get; set; } = "";
+    [JsonPropertyName("submitted_at")] public string SubmittedAt { get; set; } = "";
+    [JsonPropertyName("version")] public string Version { get; set; } = "";
+    [JsonPropertyName("summary")] public string Summary { get; set; } = "";
+    [JsonPropertyName("status")] public string Status { get; set; } = "received";
+    [JsonPropertyName("fixed_in_version")] public string? FixedInVersion { get; set; }
+    [JsonPropertyName("reply")] public string Reply { get; set; } = "";
+    [JsonPropertyName("updated_at")] public string? UpdatedAt { get; set; }
+    [JsonPropertyName("resolved_notified")] public bool ResolvedNotified { get; set; }
+    [JsonPropertyName("resolved_for_current")] public bool ResolvedForCurrent { get; set; }
+}
+
+public sealed class CoreWhatsNew
+{
+    [JsonPropertyName("version")] public string Version { get; set; } = "";
+    [JsonPropertyName("date")] public string Date { get; set; } = "";
+    [JsonPropertyName("sections")] public System.Collections.Generic.List<CoreChangelogSection> Sections { get; set; } = new();
+    [JsonPropertyName("resolved_feedback")] public System.Collections.Generic.List<CoreFeedbackItem> ResolvedFeedback { get; set; } = new();
+}
+
+public sealed class CoreNotice
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("title")] public string Title { get; set; } = "";
+    [JsonPropertyName("body")] public string Body { get; set; } = "";
+    [JsonPropertyName("level")] public string Level { get; set; } = "info";
+    [JsonPropertyName("url")] public string Url { get; set; } = "";
 }
 
 public sealed class CoreCustomAnchor

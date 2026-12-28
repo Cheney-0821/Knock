@@ -90,6 +90,7 @@ def audit_dist_dir(dist_dir: Path) -> dict[str, int]:
     for rel in (
         "Knock.exe",
         "_internal/app.ico",
+        "_internal/CHANGELOG.md",
         "_internal/locales/en-US.json",
         "_internal/locales/zh-CN.json",
         "_internal/ui_winui/Knock.UI/Knock.UI.exe",
@@ -106,7 +107,11 @@ def audit_dist_dir(dist_dir: Path) -> dict[str, int]:
     pystray_in_pyz = [k for k in pyz.toc if k == "pystray" or k.startswith("pystray.")]
     if pystray_in_pyz:
         raise RuntimeError(f"pystray must not be inside PYZ.pyz: {pystray_in_pyz}")
-    for required_mod in ("win_tray_uia", "popup_layout_editor", "popup_glass", "popup_gpu_blur", "window_flash_monitor", "comtypes.gen.UIAutomationClient"):
+    for required_mod in (
+        "win_tray_uia", "popup_layout_editor", "popup_glass", "popup_gpu_blur",
+        "window_flash_monitor", "changelog_reader", "feedback_history",
+        "comtypes.gen.UIAutomationClient",
+    ):
         if required_mod not in pyz.toc:
             raise RuntimeError(f"Required module missing from PYZ.pyz: {required_mod}")
     uia_wrappers = [k for k in pyz.toc if k.startswith("comtypes.gen._944DE083_")]

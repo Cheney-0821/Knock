@@ -80,6 +80,10 @@ class UpdateStateStore:
             "latest_version": None,
             "release_url": UPDATE_RELEASES_URL,
             "error": None,
+            "pending_whats_new_version": None,
+            "last_seen_changelog_version": None,
+            "active_notice": None,
+            "dismissed_notice_ids": [],
         }
 
     def load(self) -> dict[str, Any]:
@@ -90,6 +94,11 @@ class UpdateStateStore:
         state.setdefault("latest_version", None)
         state.setdefault("release_url", UPDATE_RELEASES_URL)
         state.setdefault("error", None)
+        state.setdefault("pending_whats_new_version", None)
+        state.setdefault("last_seen_changelog_version", None)
+        state.setdefault("active_notice", None)
+        if not isinstance(state.get("dismissed_notice_ids"), list):
+            state["dismissed_notice_ids"] = []
         return state
 
     def reconcile_for_version(self, running_version: str) -> bool:
@@ -125,9 +134,79 @@ class UpdateStateStore:
             "release_url": UPDATE_RELEASES_URL,
             "error": None,
         })
+        if upgraded and state.get("last_seen_changelog_version") != running_version:
+            state["pending_whats_new_version"] = running_version
         self.save(state)
         self.append_log("update_check_cache_invalidated", previous_version=previous)
         return upgraded
+
+    def pending_whats_new_version(self, running_version: str = APP_VERSION) -> str | None:
+        state = self.load()
+        pending = state.get("pending_whats_new_version")
+        if (
+            isinstance(pending, str)
+            and pending == running_version
+            and state.get("last_seen_changelog_version") != running_version
+        ):
+            return pending
+        return None
+
+    def mark_whats_new_seen(self, running_version: str = APP_VERSION) -> None:
+        state = self.load()
+        state["last_seen_changelog_version"] = running_version
+        if state.get("pending_whats_new_version") == running_version:
+            state["pending_whats_new_version"] = None
+        self.save(state)
+
+    def record_notice(self, notice: dict[str, Any] | None) -> None:
+        state = self.load()
+        state["active_notice"] = dict(notice) if isinstance(notice, dict) else None
+        self.save(state)
+
+    def dismiss_notice(self, notice_id: str) -> None:
+        if not isinstance(notice_id, str) or not notice_id.strip():
+            return
+        nid = notice_id.strip()
+        state = self.load()
+        dismissed = [x for x in state.get("dismissed_notice_ids", []) if isinstance(x, str)]
+        if nid not in dismissed:
+            dismissed.append(nid)
+        state["dismissed_notice_ids"] = dismissed[-20:]
+        self.save(state)
+
+    def visible_notice(self, running_version: str = APP_VERSION, *, lang: str = "zh-CN") -> dict[str, Any] | None:
+        state = self.load()
+        notice = state.get("active_notice")
+        if not isinstance(notice, dict):
+            return None
+        nid = notice.get("id")
+        if not isinstance(nid, str) or not nid.strip():
+            return None
+        dismissed = set(state.get("dismissed_notice_ids", []))
+        if nid in dismissed:
+            return None
+        from version import compare_versions
+        min_v = notice.get("min_version") or ""
+        max_v = notice.get("max_version") or ""
+        try:
+            if min_v and compare_versions(running_version, min_v) < 0:
+                return None
+            if max_v and compare_versions(running_version, max_v) > 0:
+                return None
+        except (ValueError, TypeError):
+            return None
+        want_en = isinstance(lang, str) and lang.strip().lower().startswith("en")
+        title = (notice.get("title_en") or notice.get("title") or "") if want_en else (notice.get("title") or "")
+        body = (notice.get("body_en") or notice.get("body") or "") if want_en else (notice.get("body") or "")
+        if not title:
+            return None
+        return {
+            "id": nid,
+            "title": title,
+            "body": body,
+            "level": "warning" if notice.get("level") == "warning" else "info",
+            "url": notice.get("url") or "",
+        }
 
     def save(self, state: dict[str, Any]) -> None:
         state["current_version"] = APP_VERSION

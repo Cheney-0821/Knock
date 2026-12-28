@@ -91,6 +91,22 @@ class UpdateCheckService:
             self.store.record_check_success(latest_version=release.version,
                                             result=result,
                                             release_url=release.notes_url or release.url)
+            if hasattr(self.store, 'record_notice'):
+                notice_obj = getattr(release, 'notice', None)
+                if notice_obj is not None:
+                    self.store.record_notice({
+                        'id': notice_obj.id,
+                        'title': notice_obj.title,
+                        'body': notice_obj.body,
+                        'title_en': notice_obj.title_en,
+                        'body_en': notice_obj.body_en,
+                        'level': notice_obj.level,
+                        'url': notice_obj.url,
+                        'min_version': notice_obj.min_version,
+                        'max_version': notice_obj.max_version,
+                    })
+                else:
+                    self.store.record_notice(None)
         except Exception as exc:
             self.store.record_check_failed(exc)
         finally:

@@ -40,8 +40,15 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <Grid>
-                <Frame x:Name="MainFrame" />
-                <InfoBar x:Name="BackendStatus" IsOpen="False" Severity="Error"
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <InfoBar x:Name="NoticeBanner" Grid.Row="0" IsOpen="False" Severity="Informational"
+                         IsClosable="True" Closed="NoticeBanner_Closed"
+                         Margin="24,8,24,0" />
+                <Frame x:Name="MainFrame" Grid.Row="1" />
+                <InfoBar x:Name="BackendStatus" Grid.Row="1" IsOpen="False" Severity="Error"
                          Title="后台连接异常" IsClosable="True"
                          VerticalAlignment="Top" Margin="24,6,24,0"/>
             </Grid>

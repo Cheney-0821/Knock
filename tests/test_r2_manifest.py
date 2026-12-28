@@ -55,6 +55,10 @@ class R2ManifestTests(unittest.TestCase):
         self.assertIn("弹窗动画自动适配高刷新率屏幕", notes_172)
         self.assertIn("<summary>English</summary>", notes_172)
         self.assertLessEqual(len(notes_172), 4000)
+        notes_180 = extract_changelog_notes(ROOT / "CHANGELOG.md", "1.8.0")
+        self.assertIn("更新说明与日志", notes_180)
+        self.assertIn("<summary>English</summary>", notes_180)
+        self.assertLessEqual(len(notes_180), 4000)
         self.assertEqual(extract_changelog_notes(ROOT / "CHANGELOG.md", "9.9.9"), "")
 
     def test_cli_writes_manifest_sha256_and_release_notes(self) -> None:

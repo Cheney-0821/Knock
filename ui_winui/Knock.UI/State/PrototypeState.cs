@@ -34,6 +34,10 @@ public sealed class PrototypeState
     public TimeSpan QuietStart { get; private set; } = new(9, 0, 0);
     public TimeSpan QuietEnd { get; private set; } = new(18, 0, 0);
     public bool[] QuietDays { get; } = new bool[7];
+    public CoreWhatsNew? WhatsNew { get; private set; }
+    public CoreNotice? ActiveNotice { get; private set; }
+    public System.Collections.Generic.List<CoreFeedbackItem> FeedbackHistory { get; private set; } = new();
+    public bool FeedbackRefreshing { get; private set; }
 
     public void Apply(CoreSnapshot snapshot)
     {
@@ -81,6 +85,10 @@ public sealed class PrototypeState
             QuietEnd = ParseTime(snapshot.DndEnd, new TimeSpan(18, 0, 0));
             for (int i = 0; i < QuietDays.Length; i++)
                 QuietDays[i] = snapshot.DndDays.Contains(i);
+            WhatsNew = snapshot.WhatsNew;
+            ActiveNotice = snapshot.ActiveNotice;
+            FeedbackHistory = snapshot.FeedbackHistory ?? new System.Collections.Generic.List<CoreFeedbackItem>();
+            FeedbackRefreshing = snapshot.FeedbackRefreshing;
 
             // Keep row objects stable during periodic status checks (every 6 seconds).
             // Rebuild only when apps or their immutable avatar metadata changed.

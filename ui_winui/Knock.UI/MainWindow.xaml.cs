@@ -1,8 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Ellipse = Microsoft.UI.Xaml.Shapes.Ellipse;
 using Microsoft.UI.Windowing;
 using Knock.UI.Pages;
 using Knock.UI.Services;
@@ -17,6 +22,9 @@ public interface IBackendRefreshable { void RefreshFromState(); }
 public sealed partial class MainWindow : Window
 {
     public static MainWindow? CurrentWindow { get; private set; }
+    private bool _whatsNewDialogOpen;
+    private string? _whatsNewHandledVersion;
+    private string? _activeNoticeId;
     public void SetAppTheme(ElementTheme theme) => Root.RequestedTheme = theme;
     public void ApplyThemeFromState()
     {
@@ -87,8 +95,10 @@ public sealed partial class MainWindow : Window
             PrototypeState.Current.Apply(snapshot);
             ApplyThemeFromState();
             ApplyLocalization();
+            ApplyNoticeFromState();
             if (MainFrame.Content is IBackendRefreshable current) current.RefreshFromState();
             BackendStatus.IsOpen = false;
+            _ = TryShowWhatsNewAsync();
             return true;
         }
         catch (Exception ex)
@@ -112,5 +122,265 @@ public sealed partial class MainWindow : Window
         };
         if (MainFrame.CurrentSourcePageType != page) MainFrame.Navigate(page);
         if (MainFrame.Content is IBackendRefreshable refresh) refresh.RefreshFromState();
+    }
+
+    private void ApplyNoticeFromState()
+    {
+        var notice = PrototypeState.Current.ActiveNotice;
+        if (notice is null || string.IsNullOrWhiteSpace(notice.Id) || string.IsNullOrWhiteSpace(notice.Title))
+        {
+            _activeNoticeId = null;
+            NoticeBanner.ActionButton = null;
+            NoticeBanner.IsOpen = false;
+            return;
+        }
+        _activeNoticeId = notice.Id;
+        NoticeBanner.Title = notice.Title;
+        NoticeBanner.Message = notice.Body ?? string.Empty;
+        NoticeBanner.Severity = string.Equals(notice.Level, "warning", StringComparison.OrdinalIgnoreCase)
+            ? InfoBarSeverity.Warning
+            : InfoBarSeverity.Informational;
+        if (!string.IsNullOrWhiteSpace(notice.Url) &&
+            notice.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            var url = notice.Url;
+            var link = new HyperlinkButton
+            {
+                Content = Loc.T("notice.learn_more"),
+                Padding = new Thickness(4, 2, 4, 2),
+            };
+            link.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (Exception) { }
+            };
+            NoticeBanner.ActionButton = link;
+        }
+        else
+        {
+            NoticeBanner.ActionButton = null;
+        }
+        NoticeBanner.IsOpen = true;
+    }
+
+    private async void NoticeBanner_Closed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        if (args.Reason != InfoBarCloseReason.CloseButton) return;
+        var nid = _activeNoticeId;
+        _activeNoticeId = null;
+        if (!string.IsNullOrWhiteSpace(nid))
+        {
+            await RunCommandAsync("dismiss_notice", new { notice_id = nid });
+        }
+    }
+
+    private async Task TryShowWhatsNewAsync()
+    {
+        var wn = PrototypeState.Current.WhatsNew;
+        if (wn is null || string.IsNullOrWhiteSpace(wn.Version)) return;
+        if (_whatsNewDialogOpen || _whatsNewHandledVersion == wn.Version) return;
+        if (Root.XamlRoot is null) return;
+
+        _whatsNewDialogOpen = true;
+        _whatsNewHandledVersion = wn.Version;
+        var resolvedIds = wn.ResolvedFeedback
+            .Where(x => !string.IsNullOrWhiteSpace(x.FeedbackId))
+            .Select(x => x.FeedbackId)
+            .ToList();
+
+        try
+        {
+            var body = new StackPanel { Spacing = 14 };
+            if (wn.ResolvedFeedback.Count > 0)
+            {
+                var resolvedStack = new StackPanel { Spacing = 4 };
+                var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                headerRow.Children.Add(new Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Fill = TryGetBrush("SystemFillColorSuccessBrush"),
+                });
+                headerRow.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("whatsnew.resolved_title"),
+                    FontSize = 13,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                resolvedStack.Children.Add(headerRow);
+                foreach (var fb in wn.ResolvedFeedback)
+                {
+                    if (!string.IsNullOrWhiteSpace(fb.Reply))
+                    {
+                        resolvedStack.Children.Add(new TextBlock
+                        {
+                            Text = fb.Reply,
+                            FontSize = 12.5,
+                            TextWrapping = TextWrapping.Wrap,
+                            Foreground = TryGetBrush("TextFillColorSecondaryBrush"),
+                            Margin = new Thickness(14, 0, 0, 0),
+                        });
+                    }
+                }
+                body.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(12, 10, 12, 10),
+                    BorderThickness = new Thickness(1),
+                    BorderBrush = TryGetBrush("CardStrokeColorDefaultBrush"),
+                    Background = TryGetBrush("CardBackgroundFillColorSecondaryBrush"),
+                    Child = resolvedStack,
+                });
+            }
+
+            if (wn.Sections.Count > 0)
+            {
+                AppendChangelogSections(body, wn.Sections);
+            }
+            else
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("whatsnew.empty_body"),
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            var scroll = new ScrollViewer
+            {
+                MaxHeight = 360,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = body,
+            };
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                Title = Loc.F("whatsnew.title_fmt", wn.Version),
+                Content = scroll,
+                PrimaryButtonText = Loc.T("whatsnew.ok"),
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception)
+        {
+            // Ignore if another dialog is already open or window is closing.
+        }
+        finally
+        {
+            _whatsNewDialogOpen = false;
+            await RunCommandAsync("acknowledge_whats_new", new { feedback_ids = resolvedIds });
+        }
+    }
+
+    public async Task ShowChangelogDialogAsync()
+    {
+        if (Root.XamlRoot is null) return;
+        List<CoreChangelogEntry> entries;
+        try
+        {
+            var snap = await CoreClient.Current.ExecuteAsync("get_changelog");
+            entries = snap.Changelog ?? new List<CoreChangelogEntry>();
+        }
+        catch (Exception)
+        {
+            entries = new List<CoreChangelogEntry>();
+        }
+
+        var panel = new StackPanel { Spacing = 18 };
+        if (entries.Count == 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = Loc.T("about.changelog_empty"),
+                Opacity = 0.75,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+        else
+        {
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                var block = new StackPanel { Spacing = 8 };
+                string headerText = string.IsNullOrWhiteSpace(entry.Date)
+                    ? $"v{entry.Version}"
+                    : $"v{entry.Version}  ·  {entry.Date}";
+                block.Children.Add(new TextBlock
+                {
+                    Text = headerText,
+                    FontSize = 15,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                });
+                AppendChangelogSections(block, entry.Sections);
+                panel.Children.Add(block);
+                if (i < entries.Count - 1)
+                {
+                    panel.Children.Add(new Border
+                    {
+                        Height = 1,
+                        Opacity = 0.15,
+                        Background = TryGetBrush("TextFillColorPrimaryBrush"),
+                    });
+                }
+            }
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Title = Loc.T("about.changelog_title"),
+            Content = new ScrollViewer
+            {
+                MaxHeight = 420,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = panel,
+            },
+            CloseButtonText = Loc.T("about.changelog_close"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch (Exception)
+        {
+            // Ignore if another dialog is already active.
+        }
+    }
+
+    private static Brush? TryGetBrush(string key) =>
+        Application.Current.Resources.TryGetValue(key, out var val) && val is Brush b ? b : null;
+
+    private static void AppendChangelogSections(StackPanel container, List<CoreChangelogSection> sections)
+    {
+        foreach (var sec in sections)
+        {
+            if (!string.IsNullOrWhiteSpace(sec.Heading))
+            {
+                container.Children.Add(new TextBlock
+                {
+                    Text = sec.Heading,
+                    FontSize = 13,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Opacity = 0.82,
+                    Margin = new Thickness(0, 2, 0, 0),
+                });
+            }
+            foreach (var item in sec.Items)
+            {
+                container.Children.Add(new TextBlock
+                {
+                    Text = "• " + item,
+                    FontSize = 13,
+                    TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 20,
+                    Margin = new Thickness(4, 0, 0, 0),
+                });
+            }
+        }
     }
 }

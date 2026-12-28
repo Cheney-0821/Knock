@@ -4,6 +4,29 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-28
+
+### 新增
+- **更新说明与日志**：升级后自动展示本版变更摘要，并可在「关于」页随时查看历史更新日志。
+- **反馈进度查看**：提交问题反馈后，可在「关于 → 我的反馈」中查看处理状态与回复。
+
+### 修复与优化
+- **修复点击弹窗不跳转应用**：提升微信最小化到托盘等场景下点击通知打开目标窗口的成功率。
+- **优化 macOS 样式关闭按钮**：将悬停关闭按钮移至卡片右上角，排版更自然协调。
+
+<details>
+<summary>English</summary>
+
+### Added
+- **What's New & Changelog**: Shows a brief summary after updating, with full release history available on the About page.
+- **Feedback status tracking**: Track the status and replies of your submitted feedback under About → My Feedback.
+
+### Fixed & Improved
+- **Click-to-open reliability**: Improved opening the target app window when clicking notifications, including WeChat minimized to the system tray.
+- **macOS close button refinement**: Moved the hover close button to the top-right corner of the card for a cleaner layout.
+
+</details>
+
 ## [1.7.2] - 2026-12-28
 
 ### 优化
