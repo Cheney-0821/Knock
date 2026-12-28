@@ -4,6 +4,21 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.2] - 2026-12-28
+
+### 优化
+- **弹窗动画自动适配高刷新率屏幕**：通知弹出、滑入、淡入、消失以及多条消息顶推动画现自动匹配当前显示器的原生刷新率（支持 60Hz / 120Hz / 144Hz / 240Hz 等高刷屏），高刷新率下画面更跟手顺滑，静止时仍保持零额外占用。
+- **优化磨砂弹窗弹跳流畅度**：改善开启透明磨砂效果时「弹出」动画的帧率稳定性，高刷屏下同样顺滑。
+
+<details>
+<summary>English</summary>
+
+### Improved
+- **High-refresh-rate adaptive popup animations**: Entrance, exit, and multi-card reflow animations now automatically match your display's native refresh rate (60Hz / 120Hz / 144Hz / 240Hz+), delivering noticeably smoother motion on high-refresh monitors with zero extra idle overhead.
+- **Smoother frosted-glass pop animation**: Improved animation smoothness when using the Pop effect together with frosted glass on high-refresh displays.
+
+</details>
+
 ## [1.7.1] - 2026-12-25
 
 ### 新增
