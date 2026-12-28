@@ -107,6 +107,7 @@ SIDE_MARGIN_DIP         = 56
 SWP_NOSIZE              = 0x0001
 SWP_NOZORDER            = 0x0004
 SWP_NOACTIVATE          = 0x0010
+ASFW_ANY                = 0xFFFFFFFF
 
 WM_SETCURSOR            = 0x0020
 
@@ -352,6 +353,9 @@ user32.SetCursor.argtypes = [HCURSOR]
 
 user32.TrackMouseEvent.restype = BOOL
 user32.TrackMouseEvent.argtypes = [ctypes.POINTER(TRACKMOUSEEVENT)]
+
+user32.AllowSetForegroundWindow.restype = BOOL
+user32.AllowSetForegroundWindow.argtypes = [DWORD]
 
 user32.UpdateLayeredWindow.restype = BOOL
 user32.UpdateLayeredWindow.argtypes = [
@@ -1186,11 +1190,19 @@ class NativePopupBackend:
             if in_close:
                 if item is not None:
                     item["on_click"] = None
+                    self._notify_status(item, "popup_click_close")
                 self._start_fade(hwnd)
                 return 0
             click_fn = item.get("on_click") if item else None
             if click_fn is not None:
                 item["on_click"] = None  # prevent duplicate click callbacks
+                # Grant foreground activation right immediately while Knock holds
+                # Windows's "last real input event" privilege on WM_LBUTTONUP.
+                try:
+                    user32.AllowSetForegroundWindow(ASFW_ANY)
+                except Exception:
+                    pass
+                self._notify_status(item, "popup_click_received")
                 with self._click_q_lock:
                     self._click_q.append(click_fn)
                 self._click_wake.set()

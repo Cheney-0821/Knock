@@ -735,6 +735,14 @@ class MonitorCoreMixin:
             "popup_requested", app=app, process=proc,
             is_foreground=False, trigger=trigger,
         )
+        def _popup_diag(event, code=None, _app=app, _proc=proc):
+            extra = {}
+            if isinstance(code, str):
+                extra["reason"] = code
+            elif type(code) is int:
+                extra["code"] = code
+            self._record_diagnostic_event(event, app=_app, process=_proc, **extra)
+
         try:
             popup_result = popup.show_popup(
                 app, msg, pos, dur if not pin else -1, False,
@@ -751,9 +759,7 @@ class MonitorCoreMixin:
                 template=s.get("popup_template", "macos"),
                 translucent=s.get("popup_translucent", True),
                 blur_opacity=s.get("popup_blur_opacity", 30),
-                diagnostic_callback=lambda event, code=None, _app=app, _proc=proc: self._record_diagnostic_event(
-                    event, app=_app, process=_proc, code=code,
-                ),
+                diagnostic_callback=_popup_diag,
             )
             render_meta = {}
             if isinstance(popup_result, dict):

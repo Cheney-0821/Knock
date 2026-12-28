@@ -24,13 +24,15 @@ from ui_bridge_adapter import SettingsBridgeAdapter
 
 class TestPopupTemplatesAndGlass(unittest.TestCase):
     def test_two_templates_dimensions_corners_and_hover_close(self):
-        # macOS: 440x96, r=22; at rest top-left corner (2,2) is transparent; on hover circular 'x' fills it
+        # macOS: 440x96, r=22; outer corners stay strictly transparent even on hover,
+        # while the in-card top-right circular 'x' (center 413,29) replaces the timestamp cleanly
         mac_rest, mac_shadow = popup._render_native_card_layers(
             "微信", "可能有新的消息！", "light", True, "微", None, "#07C160",
             template="macos", translucent=False, hover_state="none",
         )
         self.assertEqual(mac_rest.size, (440, 96))
         self.assertEqual(mac_rest.getpixel((2, 2))[3], 0)
+        self.assertEqual(mac_rest.getpixel((437, 2))[3], 0)
         self.assertEqual(mac_shadow.size, (520, 176))
 
         mac_hover, _ = popup._render_native_card_layers(
@@ -38,8 +40,9 @@ class TestPopupTemplatesAndGlass(unittest.TestCase):
             template="macos", translucent=False, hover_state="card", skip_shadow=True,
         )
         self.assertEqual(mac_hover.size, (440, 96))
-        self.assertEqual(mac_hover.getpixel((12, 12))[3], 255)
-        self.assertNotEqual(mac_rest.getpixel((12, 12)), mac_hover.getpixel((12, 12)))
+        self.assertEqual(mac_hover.getpixel((2, 2))[3], 0)
+        self.assertEqual(mac_hover.getpixel((437, 2))[3], 0)
+        self.assertNotEqual(mac_rest.getpixel((413, 29)), mac_hover.getpixel((413, 29)))
 
         # Windows 11 native Fluent 2: 364x94, r=8 (outer corner (0,0) transparent)
         w11_light, w11_sh = popup._render_native_card_layers(
@@ -72,12 +75,17 @@ class TestPopupTemplatesAndGlass(unittest.TestCase):
         self.assertGreaterEqual(w11_hover_0.getpixel((330, 15))[3], 40)
         self.assertGreater(w11_press_0.getpixel((330, 15))[3], w11_hover_0.getpixel((330, 15))[3])
 
-        # macOS close pill also renders distinct pressed feedback
+        # macOS close pill also renders distinct hover and pressed feedback at top-right (413, 29)
+        mac_close, _ = popup._render_native_card_layers(
+            "微信", "可能有新的消息！", "light", True, "微", None, "#07C160",
+            template="macos", translucent=False, hover_state="close", skip_shadow=True,
+        )
         mac_press, _ = popup._render_native_card_layers(
             "微信", "可能有新的消息！", "light", True, "微", None, "#07C160",
             template="macos", translucent=False, hover_state="close_pressed", skip_shadow=True,
         )
-        self.assertNotEqual(mac_press.getpixel((8, 8)), mac_hover.getpixel((8, 8)))
+        self.assertNotEqual(mac_close.getpixel((406, 29)), mac_hover.getpixel((406, 29)))
+        self.assertNotEqual(mac_press.getpixel((406, 29)), mac_close.getpixel((406, 29)))
 
         # Legacy unknown template names safely fall back to macos
         self.assertEqual(popup_glass.normalize_popup_template("win10"), "macos")

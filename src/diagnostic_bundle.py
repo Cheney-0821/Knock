@@ -34,6 +34,8 @@ _ALLOWED_EVENTS = {
     "popup_requested", "popup_result", "popup_sound_result",
     "popup_native_window_shown", "popup_native_window_failed",
     "popup_native_backend_failed", "popup_gpu_blur_fallback",
+    "popup_click_received", "popup_click_close",
+    "popup_click_activate_ok", "popup_click_activate_failed",
     "audio_enumeration_failed",
 }
 _ALLOWED_FIELDS = {
@@ -50,6 +52,9 @@ _ALLOWED_REASONS = {
     "cooldown", "cross_signal_dedup", "do_not_disturb", "fullscreen_active", "target_foreground",
     "popup_submission_failed", "audio_enumeration_failed",
     "first_sample_baseline", "session_discovered",
+    "wechat_uia", "wechat_uia_failed", "wechat_uia_not_visible",
+    "foreground", "foreground_attach", "foreground_alt",
+    "set_foreground_zero", "no_window", "activate_exception",
 }
 _ALLOWED_RESULTS = {
     "native_accepted", "legacy_queued", "failed", "played",

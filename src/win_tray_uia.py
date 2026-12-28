@@ -57,6 +57,15 @@ _ole32.CoUninitialize.restype = None
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
 _user32.FindWindowW.restype = ctypes.c_void_p
+_user32.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+_user32.FindWindowExW.restype = ctypes.c_void_p
+
+# 安全托盘名称分隔符（仅匹配以目标名开头，如 "微信\n..." / "微信: ..."，
+# 绝不误匹配以 "企业" 开头的 "企业微信"）
+_TRAY_SAFE_SEPARATORS = ("\r", "\n", ":", "：", "(", "（")
+_OVERFLOW_SAFE_SEPARATORS = ("\r", "\n", " ", ":", "：", "(", "（", "-")
+_OVERFLOW_POLL_ATTEMPTS = 12
+_OVERFLOW_POLL_INTERVAL_S = 0.05
 
 
 def _load_uia():
@@ -92,25 +101,93 @@ def _com_leave():
 def _invoke_button(el, uia):
     """优先走 InvokePattern.Invoke()，不支持时回退 LegacyIAccessible.DoDefaultAction()
     （Windows 11 任务栏应用按钮 TaskListButtonAutomationPeer 仅支持后者）。"""
+    ok, _ = _invoke_button_ex(el, uia)
+    return ok
+
+
+def _invoke_button_ex(el, uia):
+    """返回 (ok, had_exception)：区分瞬态 COM/UIA 异常与不支持交互模式。"""
+    had_exc = False
     try:
         pat = el.GetCurrentPattern(uia.UIA_InvokePatternId)
         if pat:
             inv = pat.QueryInterface(uia.IUIAutomationInvokePattern)
             inv.Invoke()
-            return True
+            return True, False
     except Exception:
-        pass
+        had_exc = True
 
     try:
         leg_pat = el.GetCurrentPattern(uia.UIA_LegacyIAccessiblePatternId)
         if leg_pat:
             leg = leg_pat.QueryInterface(uia.IUIAutomationLegacyIAccessiblePattern)
             leg.DoDefaultAction()
-            return True
+            return True, False
     except Exception:
-        pass
+        had_exc = True
 
-    return False
+    return False, had_exc
+
+
+def _elements_from_window_class(automation, class_name):
+    """枚举全部匹配类名的顶层窗口（用于扫描多屏副任务栏 Shell_SecondaryTrayWnd）。"""
+    out = []
+    after = None
+    for _ in range(16):
+        try:
+            hwnd = _user32.FindWindowExW(None, after, class_name, None)
+        except Exception:
+            break
+        if not hwnd:
+            break
+        after = hwnd
+        try:
+            el = automation.ElementFromHandle(hwnd)
+            if el:
+                out.append(el)
+        except Exception:
+            continue
+    return out
+
+
+def _is_taskbar_app_label(name: str, names) -> bool:
+    if name.endswith(("已固定", "Pinned")) or "个运行窗口" in name or "running window" in name.lower():
+        return True
+    prefixes = tuple(f"{n} - " for n in names)
+    return name.startswith(prefixes)
+
+
+def _match_tray_buttons(buttons, names, *, in_overflow: bool = False):
+    """优先精确名称匹配；未命中时仅对安全前缀做兜底（严格排除“企业微信”）。"""
+    exact = [el for el, name in buttons if name in names]
+    if exact:
+        return exact
+    seps = _OVERFLOW_SAFE_SEPARATORS if in_overflow else _TRAY_SAFE_SEPARATORS
+    prefixes = tuple(f"{n}{sep}" for n in names for sep in seps)
+    hits = []
+    for el, name in buttons:
+        if not in_overflow and _is_taskbar_app_label(name, names):
+            continue
+        if name.startswith(prefixes):
+            hits.append(el)
+    return hits
+
+
+def _find_chevron_buttons(tray_buttons):
+    exact = [el for el, name in tray_buttons if name in _OVERFLOW_CHEVRON_NAMES]
+    if exact:
+        return exact
+    fallback = []
+    for el, name in tray_buttons:
+        low = name.lower()
+        if "隐藏" in name or "hidden" in low or "overflow" in low:
+            try:
+                aid = str(el.CurrentAutomationId or "")
+            except Exception:
+                aid = ""
+            if not aid or aid == "SystemTrayIcon":
+                fallback.append(el)
+    return fallback
 
 
 def _element_from_window_class(automation, class_name):
@@ -167,8 +244,7 @@ def _find_overflow_button(automation, names, uia):
         win = _element_from_window_class(automation, cls_name)
         if not win:
             continue
-        hits = [el for el, name in _scan_buttons(automation, win, uia)
-                if name in names]
+        hits = _match_tray_buttons(_scan_buttons(automation, win, uia), names, in_overflow=True)
         if hits:
             return _pick_rightmost(hits)
     return None
@@ -183,33 +259,60 @@ def _invoke_tray_icon_in_current_thread(names, *, allow_taskbar_button, allow_ov
     tray = _element_from_window_class(automation, "Shell_TrayWnd")
     tray_buttons = _scan_buttons(automation, tray, uia) if tray else []
 
-    # 1) 优先：固定在托盘区的精确名称按钮
-    exact_hits = [el for el, name in tray_buttons if name in names]
-    if exact_hits:
-        return _invoke_button(_pick_rightmost(exact_hits), uia)
+    # 1) 优先：固定在托盘区的目标图标（含安全前缀匹配；若遇闪烁瞬态 COM 异常重扫重试一次）
+    tray_hits = _match_tray_buttons(tray_buttons, names, in_overflow=False)
+    if tray_hits:
+        ok, had_exc = _invoke_button_ex(_pick_rightmost(tray_hits), uia)
+        if ok:
+            return True
+        if had_exc and tray:
+            time.sleep(0.06)
+            retry_hits = _match_tray_buttons(_scan_buttons(automation, tray, uia), names, in_overflow=False)
+            if retry_hits and _invoke_button(_pick_rightmost(retry_hits), uia):
+                return True
 
-    # 2) 次选：最小化在任务栏上的运行窗口按钮（"微信 - 1 个运行窗口..."）
+    # 2) 次选：最小化在主/副屏任务栏上的运行窗口按钮（"微信 - 1 个运行窗口..."）
     if allow_taskbar_button:
         prefixes = tuple(f"{n} - " for n in names)
         tb_hits = [el for el, name in tray_buttons
                    if name.startswith(prefixes)]
         if tb_hits:
-            return _invoke_button(tb_hits[0], uia)
+            if _invoke_button(tb_hits[0], uia):
+                return True
+        for sec_tray in _elements_from_window_class(automation, "Shell_SecondaryTrayWnd"):
+            sec_buttons = _scan_buttons(automation, sec_tray, uia)
+            sec_hits = [el for el, name in sec_buttons if name.startswith(prefixes)]
+            if sec_hits and _invoke_button(sec_hits[0], uia):
+                return True
 
     # 3) 兜底：Windows 10/11 托盘隐藏图标溢出区（^）
     if allow_overflow:
         overflow_btn = _find_overflow_button(automation, names, uia)
         if overflow_btn is not None:
-            return _invoke_button(overflow_btn, uia)
+            ok, had_exc = _invoke_button_ex(overflow_btn, uia)
+            if ok:
+                return True
+            if had_exc:
+                time.sleep(0.06)
+                retry_btn = _find_overflow_button(automation, names, uia)
+                if retry_btn is not None and _invoke_button(retry_btn, uia):
+                    return True
 
-        chevron_hits = [el for el, name in tray_buttons
-                        if name in _OVERFLOW_CHEVRON_NAMES]
+        chevron_hits = _find_chevron_buttons(tray_buttons)
         if chevron_hits and _invoke_button(chevron_hits[0], uia):
-            for _ in range(7):
-                time.sleep(0.05)
+            for _ in range(_OVERFLOW_POLL_ATTEMPTS):
+                time.sleep(_OVERFLOW_POLL_INTERVAL_S)
                 overflow_btn = _find_overflow_button(automation, names, uia)
                 if overflow_btn is not None:
-                    return _invoke_button(overflow_btn, uia)
+                    ok, had_exc = _invoke_button_ex(overflow_btn, uia)
+                    if ok:
+                        return True
+                    if had_exc:
+                        time.sleep(0.06)
+                        retry_btn = _find_overflow_button(automation, names, uia)
+                        if retry_btn is not None and _invoke_button(retry_btn, uia):
+                            return True
+                    break
             # 未找到目标时收起溢出浮层，避免残留
             _invoke_button(chevron_hits[0], uia)
 

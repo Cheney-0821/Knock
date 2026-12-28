@@ -405,6 +405,132 @@ def _emit_click_diag(diagnostic_callback, event, code=None):
         pass
 
 
+_HELPER_WINDOW_CLASSES = frozenset({
+    "ime",
+    "msctfime ui",
+    "tooltips_class32",
+    "touch tooltip window",
+    "nativehwndhost",
+    "gdi+ hook window class",
+    "perryshadowwnd",
+    "base_powermessagewindow",
+    "chrome_systemmessagewindow",
+    "displayicc_systemmessagewindow",
+    "systemeventmonitorwindow",
+    "device monitor window",
+    "thread task window",
+    "microsoft.ime.uimanager.candidatewindow.host",
+    "libusb-1.0-windows-hotplug",
+    "webviewinitialhostwindowclassname",
+})
+_HELPER_TITLE_TOKENS = (
+    "Tray", "TrayIcon", "MessageWindow", "NotifyIcon",
+    "GDI+", "Default IME", "MSCTFIME UI", "CandidateWindow",
+    "Mode Indicator", "Tooltip",
+)
+
+
+def _is_helper_window(title: str, cls_name: str = "") -> bool:
+    cls_low = (cls_name or "").strip().casefold()
+    if cls_low in _HELPER_WINDOW_CLASSES:
+        return True
+    if cls_low and any(tok in cls_low for tok in ("trayicon", "messagewindow", "toolsavebits")):
+        return True
+    if title and any(tok in title for tok in _HELPER_TITLE_TOKENS):
+        return True
+    return False
+
+
+def _activate_window_foreground(best, user32, *, allow_show: bool = True):
+    """Bring an application window to the foreground across Windows 11 Foreground Lock.
+
+    1) Restore/show only if needed (never un-maximize an already-visible window;
+       callers pass allow_show=False for WeChat post-UIA focus to guarantee zero white-window risk).
+    2) Try direct SetForegroundWindow first (clean path when WM_LBUTTONUP already granted ASFW_ANY).
+    3) If blocked by Foreground Lock, temporarily AttachThreadInput to current foreground thread,
+       raise & activate, and always detach in finally.
+    4) Final fallback: synthetic Alt + SetForegroundWindow + SwitchToThisWindow.
+    """
+    import ctypes
+    import ctypes.wintypes as _wt
+    import win32con
+    import win32gui
+    import win32process
+
+    try:
+        user32.AllowSetForegroundWindow(-1)
+        if allow_show:
+            if win32gui.IsIconic(best):
+                win32gui.ShowWindow(best, win32con.SW_RESTORE)
+            elif not win32gui.IsWindowVisible(best):
+                win32gui.ShowWindow(best, win32con.SW_SHOWNORMAL)
+
+        r1 = user32.SetForegroundWindow(_wt.HWND(best))
+        user32.BringWindowToTop(_wt.HWND(best))
+        fg_now = user32.GetForegroundWindow()
+        if r1 and fg_now == best:
+            return True, "foreground", fg_now
+
+        # Stage 2: AttachThreadInput to current foreground thread to break Foreground Lock
+        cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+        fg_tid = 0
+        tgt_tid = 0
+        try:
+            if fg_now:
+                fg_tid, _ = win32process.GetWindowThreadProcessId(fg_now)
+        except Exception:
+            fg_tid = 0
+        try:
+            tgt_tid, _ = win32process.GetWindowThreadProcessId(best)
+        except Exception:
+            tgt_tid = 0
+
+        attached_fg = False
+        attached_tgt = False
+        try:
+            if fg_tid and fg_tid != cur_tid:
+                attached_fg = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+            if tgt_tid and tgt_tid not in (cur_tid, fg_tid):
+                attached_tgt = bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
+            if attached_fg or attached_tgt:
+                user32.AllowSetForegroundWindow(-1)
+                user32.BringWindowToTop(_wt.HWND(best))
+                r2 = user32.SetForegroundWindow(_wt.HWND(best))
+                fg_now = user32.GetForegroundWindow()
+                if r2 and fg_now == best:
+                    return True, "foreground_attach", fg_now
+        finally:
+            if attached_tgt:
+                try:
+                    user32.AttachThreadInput(cur_tid, tgt_tid, False)
+                except Exception:
+                    pass
+            if attached_fg:
+                try:
+                    user32.AttachThreadInput(cur_tid, fg_tid, False)
+                except Exception:
+                    pass
+
+        # Stage 3: Alt key + SwitchToThisWindow fallback
+        user32.keybd_event(0x12, 0, 0, 0)    # VK_MENU down
+        user32.keybd_event(0x12, 0, 2, 0)    # VK_MENU up
+        user32.AllowSetForegroundWindow(-1)
+        r3 = user32.SetForegroundWindow(_wt.HWND(best))
+        user32.BringWindowToTop(_wt.HWND(best))
+        user32.SwitchToThisWindow(_wt.HWND(best), True)
+        fg_now = user32.GetForegroundWindow()
+        if r3 or fg_now == best:
+            return True, "foreground_alt", fg_now
+        return False, "set_foreground_zero", fg_now
+    except Exception as exc:
+        print(f"[click] ACTIVATE_EXC {type(exc).__name__}: {exc}")
+        try:
+            fg_now = user32.GetForegroundWindow()
+        except Exception:
+            fg_now = 0
+        return False, "activate_exception", fg_now
+
+
 def _open_im_for(app_name, proc_name, diagnostic_callback=None):
     """点击弹窗 → 打开对应 IM 窗口（Tk 与 Native backend 共享的实现）。
 
@@ -419,7 +545,7 @@ def _open_im_for(app_name, proc_name, diagnostic_callback=None):
     print(f"[click] OPEN_IM_BEGIN proc={proc_name}")
     if not proc_name:
         return
-    import ctypes, ctypes.wintypes as _wt, win32gui, win32con, psutil, win32process
+    import ctypes, win32gui, psutil, win32process
     from core_settings import get_equivalent_process_names
     user32 = ctypes.windll.user32
     eq_names = get_equivalent_process_names(proc_name)
@@ -430,7 +556,11 @@ def _open_im_for(app_name, proc_name, diagnostic_callback=None):
             pname = psutil.Process(pid).name().casefold()
             if pname in eq_names:
                 title = win32gui.GetWindowText(hwnd)
-                wins.append((hwnd, title))
+                try:
+                    cls = win32gui.GetClassName(hwnd)
+                except Exception:
+                    cls = ""
+                wins.append((hwnd, title, cls))
         except Exception:
             pass
 
@@ -445,34 +575,57 @@ def _open_im_for(app_name, proc_name, diagnostic_callback=None):
         w, h = _rect_dims(hwnd)
         return w * h
 
+    def _select_best_window(candidates):
+        # 1) 优先：可见 + 标题含软件名 + 非辅助窗口 + 面积大
+        visible_name = [
+            x for x in candidates
+            if win32gui.IsWindowVisible(x[0]) and app_name in x[1] and not _is_helper_window(x[1], x[2])
+        ]
+        if visible_name:
+            return max(visible_name, key=lambda x: _rect_area(x[0]))[0]
+        # 2) 次选：标题含软件名 + 非辅助窗口（可能最小化到托盘）
+        named = [
+            x for x in candidates
+            if app_name in x[1] and not _is_helper_window(x[1], x[2])
+        ]
+        if named:
+            return max(named, key=lambda x: _rect_area(x[0]))[0]
+        # 3) 兜底（可见）：面积最大的可见非辅助窗口（跳过 1x1 隐藏宿主窗口）
+        visible = [x for x in candidates if win32gui.IsWindowVisible(x[0])]
+        visible_main = [
+            x for x in visible
+            if not _is_helper_window(x[1], x[2])
+            and _rect_dims(x[0])[0] > 16 and _rect_dims(x[0])[1] > 16
+        ]
+        if visible_main:
+            return max(visible_main, key=lambda x: _rect_area(x[0]))[0]
+        substantive = [
+            x for x in visible
+            if _rect_dims(x[0])[0] > 16 and _rect_dims(x[0])[1] > 16
+        ]
+        pool = substantive or visible
+        if pool:
+            return max(pool, key=lambda x: _rect_area(x[0]))[0]
+        # 4) 兜底（全隐藏到托盘且标题不含 app_name，如自定义别名应用）：
+        #    过滤 IME/Tooltip/Shadow 等辅助窗口，按真实主窗面积挑选
+        hidden_main = [x for x in candidates if not _is_helper_window(x[1], x[2])]
+        hidden_sized = [
+            x for x in hidden_main
+            if _rect_dims(x[0])[0] > 64 and _rect_dims(x[0])[1] > 64
+        ]
+        if hidden_sized:
+            return max(hidden_sized, key=lambda x: _rect_area(x[0]))[0]
+        if hidden_main:
+            return max(hidden_main, key=lambda x: _rect_area(x[0]))[0]
+        return candidates[0][0]
+
     t1 = _t.time()
     wins = []
     win32gui.EnumWindows(_enum, wins)
     t2 = _t.time()
     print(f"[click] ENUM_END {int((t2 - t1) * 1000)}ms candidates={len(wins)}")
     if wins:
-        # 1) 优先：可见 + 标题含软件名 + 面积大
-        visible_name = [(h, t) for h, t in wins
-            if win32gui.IsWindowVisible(h) and app_name in t]
-        if visible_name:
-            best = max(visible_name, key=lambda x: _rect_area(x[0]))[0]
-        else:
-            # 2) 次选：标题含软件名（可能最小化到托盘）
-            named = [(h, t) for h, t in wins if app_name in t and
-                not any(w in t for w in ["Tray", "TrayIcon", "MessageWindow",
-                                          "NotifyIcon", "GDI+", "Default IME"])]
-            if named:
-                best = max(named, key=lambda x: _rect_area(x[0]))[0]
-            else:
-                # 3) 兜底：面积最大的可见窗口（跳过 1x1 隐藏宿主窗口）
-                visible = [(h, t) for h, t in wins if win32gui.IsWindowVisible(h)]
-                substantive = [x for x in visible
-                               if _rect_dims(x[0])[0] > 16 and _rect_dims(x[0])[1] > 16]
-                pool = substantive or visible
-                if pool:
-                    best = max(pool, key=lambda x: _rect_area(x[0]))[0]
-                else:
-                    best = wins[0][0]
+        best = _select_best_window(wins)
 
         # ---- 微信专用恢复策略（W2.1+） ----
         # 微信隐藏到托盘 / 最小化时，ShowWindow 系列会绕过微信自身的
@@ -490,65 +643,92 @@ def _open_im_for(app_name, proc_name, diagnostic_callback=None):
                 print("[click] WECHAT_RESTORE: "
                       f"state={'hidden' if not vis_now else 'minimized'} "
                       "-> tray UIA")
-                try:
-                    import win_tray_uia
-                    uia_ok = win_tray_uia.invoke_tray_icon(
-                        ("微信", "WeChat"),
-                        allow_taskbar_button=bool(vis_now and icon_now),
-                    )
-                except Exception as e:
-                    uia_ok = False
-                    print(f"[click] WECHAT_RESTORE: UIA exception {e}")
+                allow_tb = bool(vis_now and icon_now)
+
+                def _find_visible_wechat_hwnd(cur_best):
+                    if win32gui.IsWindow(cur_best):
+                        if win32gui.IsWindowVisible(cur_best) and not win32gui.IsIconic(cur_best):
+                            return cur_best
+                        return None
+                    re_wins = []
+                    win32gui.EnumWindows(_enum, re_wins)
+                    if not re_wins:
+                        return None
+                    cand = _select_best_window(re_wins)
+                    if win32gui.IsWindowVisible(cand) and not win32gui.IsIconic(cand):
+                        return cand
+                    return None
+
+                def _try_uia_once():
+                    try:
+                        user32.AllowSetForegroundWindow(-1)
+                    except Exception:
+                        pass
+                    try:
+                        import win_tray_uia
+                        return bool(win_tray_uia.invoke_tray_icon(
+                            ("微信", "WeChat"),
+                            allow_taskbar_button=allow_tb,
+                        ))
+                    except Exception as e:
+                        print(f"[click] WECHAT_RESTORE: UIA exception {e}")
+                        return False
+
+                uia_ok = _try_uia_once()
                 if not uia_ok:
                     print("[click] WECHAT_RESTORE: UIA failed - "
                           "skip force restore (no white window)")
                     _emit_click_diag(diagnostic_callback, "popup_click_activate_failed", "wechat_uia_failed")
                     return
+
                 print("[click] WECHAT_RESTORE: tray UIA invoked - verifying")
-                # 只读验证：微信是否自己恢复可见（最多 ~1s，不强制 foreground）
+                restored_hwnd = None
                 waited = 0.0
-                for step in (0.1, 0.2, 0.4, 0.3):
+                for step in (0.1, 0.15, 0.15, 0.2):
                     _t.sleep(step)
                     waited += step
-                    if not win32gui.IsWindow(best):
-                        print("[click] WECHAT_RESTORE: hwnd gone, re-select")
+                    restored_hwnd = _find_visible_wechat_hwnd(best)
+                    if restored_hwnd:
+                        print(f"[click] WECHAT_RESTORE: visible after {int(waited * 1000)}ms")
                         break
-                    if win32gui.IsWindowVisible(best) and not win32gui.IsIconic(best):
-                        print(f"[click] WECHAT_RESTORE: visible after "
-                              f"{int(waited * 1000)}ms")
-                        break
-                _emit_click_diag(diagnostic_callback, "popup_click_activate_ok", "wechat_uia")
-                print("[click] WECHAT_RESTORE: done")
+
+                # 若首次 UIA 返回成功但微信未恢复（如撞上托盘闪烁刷新），安全重试一次
+                if not restored_hwnd:
+                    print("[click] WECHAT_RESTORE: still hidden after 600ms, retrying tray UIA once")
+                    if _try_uia_once():
+                        for step in (0.15, 0.25, 0.3):
+                            _t.sleep(step)
+                            waited += step
+                            restored_hwnd = _find_visible_wechat_hwnd(best)
+                            if restored_hwnd:
+                                print(f"[click] WECHAT_RESTORE: visible on retry after {int(waited * 1000)}ms")
+                                break
+
+                if restored_hwnd:
+                    # 微信已由自身 Qt 恢复可见（无白窗风险），若被挡在后台则补拉到前台
+                    try:
+                        fg_now = user32.GetForegroundWindow()
+                    except Exception:
+                        fg_now = 0
+                    if fg_now != restored_hwnd:
+                        _activate_window_foreground(restored_hwnd, user32, allow_show=False)
+                    _emit_click_diag(diagnostic_callback, "popup_click_activate_ok", "wechat_uia")
+                    print("[click] WECHAT_RESTORE: done")
+                else:
+                    _emit_click_diag(diagnostic_callback, "popup_click_activate_failed", "wechat_uia_not_visible")
+                    print("[click] WECHAT_RESTORE: not visible after retry")
                 return
 
-        # 激活序列（Native popup 为 NOACTIVATE，进程非前台时 SetForegroundWindow
-        # 会被前台锁拒绝：先模拟 Alt 键释放锁，再执行完整激活链）
         t3 = _t.time()
-        try:
-            user32.keybd_event(0x12, 0, 0, 0)    # VK_MENU down（释放前台锁）
-            user32.keybd_event(0x12, 0, 2, 0)    # VK_MENU up
-            user32.AllowSetForegroundWindow(-1)
-            if win32gui.IsIconic(best):
-                win32gui.ShowWindow(best, win32con.SW_RESTORE)
-            elif not win32gui.IsWindowVisible(best):
-                win32gui.ShowWindow(best, win32con.SW_SHOWNORMAL)
-            r1 = user32.SetForegroundWindow(_wt.HWND(best))
-            user32.BringWindowToTop(_wt.HWND(best))
-            user32.SwitchToThisWindow(_wt.HWND(best), True)
-        except Exception:
-            r1 = 0
+        ok, reason, fg = _activate_window_foreground(best, user32, allow_show=True)
         t4 = _t.time()
-        try:
-            fg = user32.GetForegroundWindow()
-        except Exception:
-            fg = 0
         _emit_click_diag(
             diagnostic_callback,
-            "popup_click_activate_ok" if r1 else "popup_click_activate_failed",
-            "foreground" if r1 else "set_foreground_zero",
+            "popup_click_activate_ok" if ok else "popup_click_activate_failed",
+            reason,
         )
-        print(f"[click] ACTIVATE result={r1} target=0x{best:x} "
-              f"fg=0x{fg:x} {int((t4 - t3) * 1000)}ms")
+        print(f"[click] ACTIVATE ok={ok} reason={reason} target=0x{best:x} "
+              f"fg=0x{int(fg or 0):x} {int((t4 - t3) * 1000)}ms")
     else:
         _emit_click_diag(diagnostic_callback, "popup_click_activate_failed", "no_window")
     print(f"[click] OPEN_IM_END {int((_t.time() - t0) * 1000)}ms")
@@ -564,7 +744,7 @@ POPUP_TEMPLATE_SPECS = {
         "blur": _NATIVE_BLUR,
         "offset_y": _NATIVE_OFFSET_Y,
         "peak": _NATIVE_PEAK,
-        "close_dip": (0, 0, 24, 24),
+        "close_dip": (_NATIVE_CARD_W - 40, 16, _NATIVE_CARD_W - 14, 42),
     },
     # Windows 11 native Fluent 2 Toast (364px width, 8px OverlayCornerRadius, 16px pad)
     "win11": {
@@ -889,7 +1069,7 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
         draw.text((round(16 * px_scale), round(50 * px_scale)), body_label, fill=body_fg, font=f_body)
 
     else:
-        # macOS rounded banner (440 x 96 DIP, 22 DIP corners, hover circular 'x' on top-left)
+        # macOS rounded banner (440 x 96 DIP, 22 DIP corners, hover circular 'x' on top-right)
         tf = (255, 255, 255, 255) if is_dark else (24, 24, 28, 255)
         sf = (224, 226, 234, 255) if (is_dark and use_glass) else ((180, 180, 185, 255) if is_dark else ((82, 84, 92, 255) if use_glass else (122, 122, 122, 255)))
         tif = (196, 198, 206, 255) if (is_dark and use_glass) else ((152, 152, 157, 255) if is_dark else ((98, 100, 108, 255) if use_glass else (152, 152, 157, 255)))
@@ -909,54 +1089,48 @@ def _render_native_card_layers(app_name, message, style, rounded, icon_char,
         fm = _font(max(1, round(13 * px_scale)))
         ft = _font(max(1, round(11 * px_scale)))
 
+        # Reserve consistent top-right slot width so title never shifts when hovering
+        close_left_limit = cw - round(44 * px_scale)
         if ts:
             tb = draw.textbbox((0, 0), ts, font=ft)
             ts_x = time_x_right - (tb[2] - tb[0])
-            draw.text((ts_x, title_y), ts, fill=tif, font=ft)
-            title_max_w = max(round(100 * px_scale), ts_x - tx - round(10 * px_scale))
+            if hover_state == "none":
+                draw.text((ts_x, title_y), ts, fill=tif, font=ft)
+            right_bound = min(ts_x, close_left_limit)
+            title_max_w = max(round(100 * px_scale), right_bound - tx - round(10 * px_scale))
         else:
-            title_max_w = cw - tx - round(_NATIVE_RIGHT_PAD * px_scale)
+            title_max_w = max(round(100 * px_scale), close_left_limit - tx - round(10 * px_scale))
 
         title_label = _truncate_text(draw, app_name, fn, title_max_w)
         body_label = _truncate_text(draw, msg_text, fm, cw - tx - round(_NATIVE_RIGHT_PAD * px_scale))
         draw.text((tx, title_y), title_label, fill=tf, font=fn)
         draw.text((tx, body_y), body_label, fill=sf, font=fm)
 
-        # Authentic macOS hover close pill: circular 'x' floating on top-left corner shoulder
+        # Clean in-card top-right hover close button (replaces timestamp in place, preserving r=22 silhouette)
         if hover_state in ("card", "close", "close_pressed"):
-            pill_cx = round(12 * px_scale)
-            pill_cy = round(12 * px_scale)
-            pill_r = round(9.5 * px_scale)
-            halo_r = pill_r + round(1.2 * px_scale)
-            draw.ellipse(
-                [pill_cx - halo_r, pill_cy - halo_r + round(0.8 * px_scale),
-                 pill_cx + halo_r, pill_cy + halo_r + round(0.8 * px_scale)],
-                fill=(0, 0, 0, 42),
-            )
+            pill_cx = cw - round(27 * px_scale)
+            pill_cy = round(29 * px_scale)
+            pill_r = round(11.0 * px_scale)
             if hover_state == "close_pressed":
-                p_bg = (112, 112, 120, 255) if is_dark else (202, 208, 216, 255)
-                p_ring = (255, 255, 255, 115) if is_dark else (0, 0, 0, 58)
-                p_x = (255, 255, 255, 255) if is_dark else (18, 18, 22, 255)
-                p_arm = 3.1 * px_scale
+                p_bg = (255, 255, 255, 92) if is_dark else (0, 0, 0, 68)
+                p_x = (255, 255, 255, 255) if is_dark else (14, 14, 18, 255)
+                p_arm = 3.6 * px_scale
+                p_w = max(S, round(1.45 * px_scale))
             elif hover_state == "close":
-                p_bg = (82, 82, 88, 250) if is_dark else (228, 232, 238, 252)
-                p_ring = (255, 255, 255, 85) if is_dark else (0, 0, 0, 42)
-                p_x = (255, 255, 255, 255) if is_dark else (28, 28, 30, 255)
-                p_arm = 3.6 * px_scale
+                p_bg = (255, 255, 255, 58) if is_dark else (0, 0, 0, 42)
+                p_x = (255, 255, 255, 255) if is_dark else (28, 28, 32, 255)
+                p_arm = 4.1 * px_scale
+                p_w = max(S, round(1.45 * px_scale))
             else:
-                p_bg = (62, 62, 68, 240) if is_dark else (246, 247, 249, 248)
-                p_ring = (255, 255, 255, 58) if is_dark else (0, 0, 0, 32)
-                p_x = (225, 225, 230, 255) if is_dark else (92, 92, 98, 255)
-                p_arm = 3.6 * px_scale
+                p_bg = (255, 255, 255, 30) if is_dark else (0, 0, 0, 22)
+                p_x = (225, 227, 234, 230) if is_dark else (76, 78, 84, 225)
+                p_arm = 4.0 * px_scale
+                p_w = max(S, round(1.35 * px_scale))
             draw.ellipse(
                 [pill_cx - pill_r, pill_cy - pill_r, pill_cx + pill_r, pill_cy + pill_r],
-                fill=p_bg, outline=p_ring, width=max(S, round(1.0 * px_scale)),
+                fill=p_bg,
             )
-            _draw_crisp_x(draw, pill_cx, pill_cy, p_arm, p_x, max(S, round(1.4 * px_scale)))
-            ImageDraw.Draw(card_mask_4x).ellipse(
-                [pill_cx - halo_r, pill_cy - halo_r, pill_cx + halo_r, pill_cy + halo_r + round(1.0 * px_scale)],
-                fill=255,
-            )
+            _draw_crisp_x(draw, pill_cx, pill_cy, p_arm, p_x, p_w)
 
     fg_final = fg_4x.resize((card_w, card_h), Image.Resampling.LANCZOS)
     card_img = Image.alpha_composite(base_surface, fg_final)

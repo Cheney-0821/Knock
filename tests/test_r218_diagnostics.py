@@ -345,6 +345,54 @@ class AudioDiagnosticLogTests(unittest.TestCase):
                 self.assertNotIn("SECRET_MSG", report)
                 self.assertNotIn("SECRET_CHAT", report)
 
+    def test_click_activation_telemetry_is_exported_with_allowlisted_reasons_only(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
+            log = AppLog(tmp)
+            log.record_diagnostic("popup_click_received", app="微信", process="Weixin.exe")
+            log.record_diagnostic("popup_click_close", app="钉钉", process="DingTalk.exe")
+            log.record_diagnostic(
+                "popup_click_activate_ok", app="微信", process="Weixin.exe",
+                reason="wechat_uia", window_title="PRIVATE_CHAT_TITLE",
+            )
+            log.record_diagnostic(
+                "popup_click_activate_ok", app="钉钉", process="DingTalk.exe",
+                reason="foreground_attach",
+            )
+            log.record_diagnostic(
+                "popup_click_activate_failed", app="微信", process="Weixin.exe",
+                reason="wechat_uia_not_visible",
+            )
+            log.record_diagnostic(
+                "popup_click_activate_failed", app="邮件", process="xiezuo.exe",
+                reason="not_allowlisted_secret_reason",
+            )
+            bundle = create_diagnostic_bundle(
+                tmp, version="1.7.3", monitoring=True, update_status="no_update",
+                targets=[{"display_name": "微信", "process_name": "Weixin.exe", "enabled": True}],
+                output_dir=out,
+            )
+            with zipfile.ZipFile(bundle) as archive:
+                events = [json.loads(x) for x in archive.read("events/audio_diagnostics.jsonl").decode("utf-8").splitlines()]
+                self.assertEqual(
+                    [
+                        "popup_click_received",
+                        "popup_click_close",
+                        "popup_click_activate_ok",
+                        "popup_click_activate_ok",
+                        "popup_click_activate_failed",
+                        "popup_click_activate_failed",
+                    ],
+                    [e["event"] for e in events],
+                )
+                self.assertEqual(events[2].get("reason"), "wechat_uia")
+                self.assertNotIn("window_title", events[2])
+                self.assertEqual(events[3].get("reason"), "foreground_attach")
+                self.assertEqual(events[4].get("reason"), "wechat_uia_not_visible")
+                self.assertNotIn("reason", events[5])
+                report = archive.read("diagnostics.txt").decode("utf-8")
+                self.assertNotIn("PRIVATE_CHAT_TITLE", report)
+                self.assertNotIn("not_allowlisted_secret_reason", report)
+
 
 if __name__ == "__main__":
     unittest.main()
