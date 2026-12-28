@@ -74,6 +74,7 @@ BI_RGB                  = 0
 DIB_RGB_COLORS          = 0
 
 WM_APP_SHOW             = 0x8000 + 1
+WM_APP_VSYNC            = 0x8000 + 2
 DISMISS_TIMER_ID        = 1
 SLIDE_TIMER_ID          = 2
 FADE_TIMER_ID           = 3
@@ -251,6 +252,12 @@ class TRACKMOUSEEVENT(ctypes.Structure):
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+try:
+    dwmapi = ctypes.WinDLL("dwmapi", use_last_error=False)
+    dwmapi.DwmFlush.argtypes = []
+    dwmapi.DwmFlush.restype = ctypes.c_long  # HRESULT (S_OK == 0)
+except Exception:
+    dwmapi = None
 
 WNDPROC_TYPE = ctypes.WINFUNCTYPE(LRESULT, HWND, UINT, WPARAM, LPARAM)
 
@@ -689,6 +696,20 @@ class NativePopupBackend:
         self._click_thread = threading.Thread(
             target=self._click_worker, daemon=True, name="popup-click")
         self._click_thread.start()
+        # VSync 动画驱动：动画进行期间由独立线程调用 DwmFlush() 对齐显示器原生刷新率
+        # （60/120/144/240Hz 自动拉满）；无活动动画时事件阻塞休眠（0% CPU），
+        # DWM 不可用时无缝回退既有 SetTimer(10ms)。
+        self._anim_slide = set()
+        self._anim_fade = set()
+        self._anim_reflow = set()
+        self._vsync_active = threading.Event()
+        self._vsync_stop = threading.Event()
+        self._vsync_lock = threading.Lock()
+        self._vsync_pending = False
+        self._vsync_enabled = dwmapi is not None
+        self._vsync_thread = None
+        self._vsync_ticks = 0
+        self._last_anim_fps = 0.0
 
     # ---------------- 公共 API ----------------
 
@@ -798,6 +819,8 @@ class NativePopupBackend:
         """请求线程退出（daemon 线程，进程退出时也会自动结束）。"""
         self._click_stop.set()
         self._click_wake.set()
+        self._vsync_stop.set()
+        self._vsync_active.set()
         if self._thread_id:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
 
@@ -861,6 +884,11 @@ class NativePopupBackend:
             self._gpu_blur.ensure_initialized()
         except Exception:
             self._gpu_blur = None
+        if self._vsync_enabled and self._vsync_thread is None:
+            self._vsync_stop.clear()
+            self._vsync_thread = threading.Thread(
+                target=self._vsync_worker, daemon=True, name="popup-vsync")
+            self._vsync_thread.start()
         self._ready.set()
 
         msg = MSG()
@@ -875,10 +903,17 @@ class NativePopupBackend:
             if msg.message == WM_APP_SHOW:
                 self._on_show()            # 线程消息（hwnd=None），自行处理
                 continue
+            if msg.message == WM_APP_VSYNC:
+                self._on_vsync()           # 合并 VSync 动画帧（hwnd=None）
+                continue
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
 
-        # 线程退出前清理剩余窗口与 GPU Composition 资源
+        # 线程退出前停止 VSync 线程并清理剩余窗口与 GPU Composition 资源
+        self._vsync_stop.set()
+        self._vsync_active.set()
+        if self._vsync_thread is not None and self._vsync_thread.is_alive():
+            self._vsync_thread.join(timeout=0.5)
         for hwnd in list(self._windows):
             user32.DestroyWindow(hwnd)
         if self._gpu_blur is not None:
@@ -887,6 +922,128 @@ class NativePopupBackend:
             except Exception:
                 pass
             self._gpu_blur = None
+
+    # ---------------- VSync 动画驱动 ----------------
+
+    @staticmethod
+    def _dwm_flush() -> int:
+        """Wait for next DWM hardware VSync. Returns HRESULT (0 == S_OK)."""
+        if dwmapi is None:
+            return -1
+        return int(dwmapi.DwmFlush())
+
+    def _sync_vsync_state(self):
+        """Wake VSync thread while any animation is active; sleep at 0% CPU when idle."""
+        if (self._vsync_enabled
+                and (self._anim_slide or self._anim_fade or self._anim_reflow)):
+            self._vsync_active.set()
+        else:
+            self._vsync_active.clear()
+
+    def _anim_registry(self, kind: str):
+        if kind == "slide":
+            return self._anim_slide, SLIDE_TIMER_ID, SLIDE_TICK_MS
+        if kind == "fade":
+            return self._anim_fade, FADE_TIMER_ID, FADE_TICK_MS
+        return self._anim_reflow, REFLOW_TIMER_ID, REFLOW_TICK_MS
+
+    def _arm_anim(self, hwnd, kind: str) -> bool:
+        anim_set, timer_id, tick_ms = self._anim_registry(kind)
+        if (self._vsync_enabled
+                and self._vsync_thread is not None
+                and self._vsync_thread.is_alive()):
+            user32.KillTimer(hwnd, timer_id)
+            anim_set.add(hwnd)
+            self._sync_vsync_state()
+            return True
+        anim_set.discard(hwnd)
+        return bool(user32.SetTimer(hwnd, timer_id, tick_ms, None))
+
+    def _disarm_anim(self, hwnd, kind: str):
+        anim_set, timer_id, _ = self._anim_registry(kind)
+        anim_set.discard(hwnd)
+        user32.KillTimer(hwnd, timer_id)
+        self._sync_vsync_state()
+
+    def _migrate_active_anims_to_timers(self):
+        """Fallback when DwmFlush becomes unavailable mid-animation (e.g. RDP/DWM reset)."""
+        for anim_set, timer_id, tick_ms in (
+            (self._anim_slide, SLIDE_TIMER_ID, SLIDE_TICK_MS),
+            (self._anim_reflow, REFLOW_TIMER_ID, REFLOW_TICK_MS),
+            (self._anim_fade, FADE_TIMER_ID, FADE_TICK_MS),
+        ):
+            for h in list(anim_set):
+                anim_set.discard(h)
+                if h in self._windows:
+                    user32.SetTimer(h, timer_id, tick_ms, None)
+        self._sync_vsync_state()
+
+    def _vsync_worker(self):
+        """Idle-sleeping VSync waiter posting coalesced WM_APP_VSYNC to the STA thread."""
+        consec_err = 0
+        consec_fast = 0
+        while not self._vsync_stop.is_set():
+            self._vsync_active.wait()
+            if self._vsync_stop.is_set():
+                break
+            t0 = time.perf_counter()
+            try:
+                hr = self._dwm_flush()
+            except Exception:
+                hr = -1
+            if self._vsync_stop.is_set():
+                break
+            if hr != 0:
+                consec_err += 1
+                consec_fast = 0
+                if consec_err >= 3:
+                    self._vsync_enabled = False
+                    self._vsync_active.clear()
+                    if self._thread_id:
+                        user32.PostThreadMessageW(self._thread_id, WM_APP_VSYNC, 0, 0)
+                    return
+                time.sleep(0.016)
+                continue
+            consec_err = 0
+            # Guard against tight busy-spin if DwmFlush returns immediately on locked/headless desktops.
+            if (time.perf_counter() - t0) < 0.0005:
+                consec_fast += 1
+                if consec_fast >= 2:
+                    time.sleep(0.004)
+            else:
+                consec_fast = 0
+            if not self._vsync_active.is_set() or self._vsync_stop.is_set():
+                continue
+            should_post = False
+            with self._vsync_lock:
+                if not self._vsync_pending:
+                    self._vsync_pending = True
+                    should_post = True
+            if should_post and self._thread_id:
+                if not user32.PostThreadMessageW(self._thread_id, WM_APP_VSYNC, 0, 0):
+                    with self._vsync_lock:
+                        self._vsync_pending = False
+
+    def _on_vsync(self):
+        """Advance all active animations in lockstep on the native STA thread."""
+        try:
+            if not self._vsync_enabled:
+                self._migrate_active_anims_to_timers()
+                return
+            self._vsync_ticks += 1
+            for h in list(self._anim_slide):
+                if h in self._anim_slide:
+                    self._advance_slide(h)
+            for h in list(self._anim_reflow):
+                if h in self._anim_reflow:
+                    self._advance_reflow(h)
+            for h in list(self._anim_fade):
+                if h in self._anim_fade:
+                    self._advance_fade(h)
+            self._sync_vsync_state()
+        finally:
+            with self._vsync_lock:
+                self._vsync_pending = False
 
     # ---------------- WNDPROC ----------------
 
@@ -1153,6 +1310,8 @@ class NativePopupBackend:
                     f"err={ctypes.get_last_error()}"
                 )
                 return False
+            if blur_surf is not None and hasattr(blur_surf, "note_window_pos"):
+                blur_surf.note_window_pos(card_x, card_y)
         else:
             ok = user32.SetWindowPos(
                 hwnd, None, ix, iy, 0, 0,
@@ -1194,7 +1353,12 @@ class NativePopupBackend:
         if item.get("slide_complete"):
             return
 
-        user32.KillTimer(hwnd, SLIDE_TIMER_ID)
+        self._disarm_anim(hwnd, "slide")
+        started_at = item.get("slide_started_at")
+        frames = int(item.get("slide_frames", 0))
+        if started_at is not None and frames > 0:
+            elapsed_s = max(0.001, time.perf_counter() - started_at)
+            self._last_anim_fps = round(frames / elapsed_s, 1)
 
         if snap_to_final:
             if not self._move_window(
@@ -1264,10 +1428,23 @@ class NativePopupBackend:
         blur_surf = item.get("blur_surface")
         if blur_surf is not None:
             base_cr = float((item.get("gpu_blur_spec") or {}).get("corner_radius", 0.0))
-            blur_surf.set_bounds(
-                dst_cx, dst_cy, scaled_w, scaled_h, base_cr * factor,
-                insert_after_hwnd=hwnd, alpha=alpha,
-            )
+            if hasattr(blur_surf, "set_visual_rect"):
+                # Pre-size envelope to cover the ~1.06x spring peak once so mid-animation
+                # frames avoid synchronous SetWindowPos DWM reallocations.
+                env_w = int(round(card_w * 1.08)) + 4
+                env_h = int(round(card_h * 1.08)) + 4
+                env_x = int(round(center_x - env_w * 0.5))
+                env_y = int(round(center_y - env_h * 0.5))
+                blur_surf.set_visual_rect(
+                    dst_cx, dst_cy, scaled_w, scaled_h, base_cr * factor,
+                    insert_after_hwnd=hwnd, alpha=alpha,
+                    envelope_rect=(env_x, env_y, env_w, env_h),
+                )
+            else:
+                blur_surf.set_bounds(
+                    dst_cx, dst_cy, scaled_w, scaled_h, base_cr * factor,
+                    insert_after_hwnd=hwnd, alpha=alpha,
+                )
 
         shadow_hwnd = item.get("shadow_hwnd")
         shadow_img = item.get("shadow_image")
@@ -1316,8 +1493,10 @@ class NativePopupBackend:
     def _advance_slide(self, hwnd):
         item = self._windows.get(hwnd)
         if not item or item.get("slide_complete"):
+            self._disarm_anim(hwnd, "slide")
             return
 
+        item["slide_frames"] = int(item.get("slide_frames", 0)) + 1
         started_at = item.get("slide_started_at")
         if started_at is None:
             started_at = time.perf_counter()
@@ -1533,8 +1712,8 @@ class NativePopupBackend:
         item = self._windows.get(hwnd)
         if not item or item.get("fade_started_at") is not None:
             return
-        user32.KillTimer(hwnd, SLIDE_TIMER_ID)
-        user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+        self._disarm_anim(hwnd, "slide")
+        self._disarm_anim(hwnd, "reflow")
         user32.KillTimer(hwnd, DISMISS_TIMER_ID)
         item["fade_started_at"] = time.perf_counter()
         item["fade_complete"] = False
@@ -1576,7 +1755,7 @@ class NativePopupBackend:
             if item.get("shadow_image") is not None:
                 item["pop_shadow_pm"] = item["shadow_image"].convert("RGBa")
 
-        if not user32.SetTimer(hwnd, FADE_TIMER_ID, FADE_TICK_MS, None):
+        if not self._arm_anim(hwnd, "fade"):
             user32.DestroyWindow(hwnd)
 
     def _clear_hover_surfaces(self, item):
@@ -1641,23 +1820,23 @@ class NativePopupBackend:
             if not item.get("slide_complete", False):
                 continue
             if (item.get("current_x"), item.get("current_y")) == (target_x, target_y):
-                user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+                self._disarm_anim(hwnd, "reflow")
                 continue
-            user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+            self._disarm_anim(hwnd, "reflow")
             item["reflow_from_x"] = item["current_x"]
             item["reflow_from_y"] = item["current_y"]
             item["reflow_started_at"] = time.perf_counter()
-            if not user32.SetTimer(hwnd, REFLOW_TIMER_ID, REFLOW_TICK_MS, None):
+            if not self._arm_anim(hwnd, "reflow"):
                 self._move_window(hwnd, target_x, target_y)
 
     def _advance_reflow(self, hwnd):
         item = self._windows.get(hwnd)
         if not item or item.get("fade_started_at") is not None:
-            user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+            self._disarm_anim(hwnd, "reflow")
             return
         t0 = item.get("reflow_started_at")
         if t0 is None:
-            user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+            self._disarm_anim(hwnd, "reflow")
             return
         progress = min(1.0, max(0.0,
             (time.perf_counter() - t0) * 1000 / REFLOW_DURATION_MS))
@@ -1667,17 +1846,19 @@ class NativePopupBackend:
             user32.DestroyWindow(hwnd)
             return
         if progress >= 1.0:
-            user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+            self._disarm_anim(hwnd, "reflow")
             if item.get("adaptive_contrast") is not None:
                 self._update_adaptive_contrast_at(hwnd, item, item["final_x"], item["final_y"])
 
     def _advance_fade(self, hwnd):
         item = self._windows.get(hwnd)
         if not item or item.get("fade_complete"):
+            self._disarm_anim(hwnd, "fade")
             return
 
         started_at = item.get("fade_started_at")
         if started_at is None:
+            self._disarm_anim(hwnd, "fade")
             return
 
         anim = item.get("exit_animation", "fade")
@@ -1691,7 +1872,7 @@ class NativePopupBackend:
 
         if progress >= 1.0:
             item["fade_complete"] = True
-            user32.KillTimer(hwnd, FADE_TIMER_ID)
+            self._disarm_anim(hwnd, "fade")
             user32.DestroyWindow(hwnd)
             return
 
@@ -1978,17 +2159,11 @@ class NativePopupBackend:
         self._stack.append(hwnd)
         self._reflow_stack()
 
-        # Arm slide timer for this new item only; other cards use reflow timers.
+        # Arm entrance animation on VSync driver (falls back to SetTimer if DWM unavailable).
         item["slide_started_at"] = time.perf_counter()
+        item["slide_frames"] = 0
 
-        tid = user32.SetTimer(
-            hwnd,
-            SLIDE_TIMER_ID,
-            SLIDE_TICK_MS,
-            None,
-        )
-
-        if not tid:
+        if not self._arm_anim(hwnd, "slide"):
             print(
                 f"[popup_native] SetTimer(slide) FAILED "
                 f"err={ctypes.get_last_error()} "
@@ -2007,18 +2182,13 @@ class NativePopupBackend:
         if not item:
             return
 
-        user32.KillTimer(
-            hwnd,
-            SLIDE_TIMER_ID,
-        )
-
+        self._disarm_anim(hwnd, "slide")
         user32.KillTimer(
             hwnd,
             DISMISS_TIMER_ID,
         )
-
-        user32.KillTimer(hwnd, FADE_TIMER_ID)
-        user32.KillTimer(hwnd, REFLOW_TIMER_ID)
+        self._disarm_anim(hwnd, "fade")
+        self._disarm_anim(hwnd, "reflow")
 
         shadow_hwnd = item.get("shadow_hwnd")
         blur_surf = item.get("blur_surface")

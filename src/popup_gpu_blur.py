@@ -63,6 +63,10 @@ class _Vector2(ctypes.Structure):
     _fields_ = [("x", ctypes.c_float), ("y", ctypes.c_float)]
 
 
+class _Vector3(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_float), ("y", ctypes.c_float), ("z", ctypes.c_float)]
+
+
 class _DispatcherQueueOptions(ctypes.Structure):
     _fields_ = [
         ("dwSize", wt.DWORD),
@@ -305,7 +309,7 @@ class GpuBlurSurface:
                  sprite: int, sp_iface: int, vis_iface: int,
                  rrect: int, rr_iface: int, gclip: int,
                  effect_brush: int, eb_iface: int, backdrop: int,
-                 width: int, height: int, radius: float):
+                 x: int, y: int, width: int, height: int, radius: float):
         self._host = host
         self.hwnd = hwnd
         self._target = target
@@ -319,6 +323,12 @@ class GpuBlurSurface:
         self._effect_brush = effect_brush
         self._eb_iface = eb_iface
         self._backdrop = backdrop
+        self._hwnd_x = int(x)
+        self._hwnd_y = int(y)
+        self._hwnd_w = int(width)
+        self._hwnd_h = int(height)
+        self._ox = 0.0
+        self._oy = 0.0
         self._w = int(width)
         self._h = int(height)
         self._r = float(radius)
@@ -330,25 +340,83 @@ class GpuBlurSurface:
         op = max(0.0, min(1.0, float(alpha_0_to_255) / 255.0))
         _vtbl(self._vis_iface, 23, HRESULT, ctypes.c_float)(self._vis_iface, ctypes.c_float(op))
 
+    def _set_visual_geometry(self, ox: float, oy: float, w: float, h: float, radius: float):
+        if abs(ox - self._ox) > 0.01 or abs(oy - self._oy) > 0.01:
+            self._ox, self._oy = ox, oy
+            _vtbl(self._vis_iface, 21, HRESULT, _Vector3)(
+                self._vis_iface, _Vector3(ox, oy, 0.0)
+            )
+        if abs(w - self._w) > 0.01 or abs(h - self._h) > 0.01 or abs(radius - self._r) > 0.15:
+            self._w, self._h, self._r = w, h, radius
+            sz = _Vector2(w, h)
+            _vtbl(self._vis_iface, 36, HRESULT, _Vector2)(self._vis_iface, sz)
+            _vtbl(self._rr_iface, 11, HRESULT, _Vector2)(self._rr_iface, sz)
+            _vtbl(self._rr_iface, 7, HRESULT, _Vector2)(self._rr_iface, _Vector2(radius, radius))
+
+    def set_visual_rect(self, x: int, y: int, w: int, h: int, radius: float, *,
+                        insert_after_hwnd=None, alpha: int | None = None,
+                        envelope_rect=None):
+        """Animate blur bounds via GPU Visual Offset+Size without per-frame HWND resize.
+
+        Avoids synchronous DWM surface reallocation (~3-5ms/frame) so 144Hz/240Hz pop
+        animations stay smooth. Expands the click-through host HWND at most once if
+        the requested rect (or optional envelope_rect) extends outside current HWND bounds.
+        """
+        if self._disposed:
+            return
+        ix, iy = int(x), int(y)
+        iw, ih = max(1, int(w)), max(1, int(h))
+        rf = max(0.0, float(radius))
+        need_resize = (
+            ix < self._hwnd_x
+            or iy < self._hwnd_y
+            or (ix + iw) > (self._hwnd_x + self._hwnd_w)
+            or (iy + ih) > (self._hwnd_y + self._hwnd_h)
+        )
+        if need_resize:
+            if envelope_rect is not None:
+                ex, ey, ew, eh = (int(v) for v in envelope_rect)
+                nx = min(ix, ex)
+                ny = min(iy, ey)
+                nr = max(ix + iw, ex + ew)
+                nb = max(iy + ih, ey + eh)
+                nw, nh = max(1, nr - nx), max(1, nb - ny)
+            else:
+                pad = max(16, int(max(iw, ih) * 0.08))
+                nx, ny = ix - pad, iy - pad
+                nw, nh = iw + pad * 2, ih + pad * 2
+            self._hwnd_x, self._hwnd_y, self._hwnd_w, self._hwnd_h = nx, ny, nw, nh
+            flags = SWP_NOACTIVATE
+            if insert_after_hwnd is None:
+                flags |= SWP_NOZORDER
+            self._host._user32.SetWindowPos(
+                self.hwnd, insert_after_hwnd, nx, ny, nw, nh, flags
+            )
+        self._set_visual_geometry(float(ix - self._hwnd_x), float(iy - self._hwnd_y), float(iw), float(ih), rf)
+        if alpha is not None:
+            self.set_opacity(alpha)
+
+    def note_window_pos(self, x: int, y: int):
+        """Keep cached HWND origin synced when parent repositions HWND via DeferWindowPos."""
+        self._hwnd_x = int(x)
+        self._hwnd_y = int(y)
+
     def set_bounds(self, x: int, y: int, w: int, h: int, radius: float, *,
                    insert_after_hwnd=None, alpha: int | None = None):
         if self._disposed:
             return
+        ix, iy = int(x), int(y)
         iw, ih = max(1, int(w)), max(1, int(h))
         rf = max(0.0, float(radius))
-        if iw != self._w or ih != self._h or abs(rf - self._r) > 0.15:
-            self._w, self._h, self._r = iw, ih, rf
-            sz = _Vector2(float(iw), float(ih))
-            _vtbl(self._vis_iface, 36, HRESULT, _Vector2)(self._vis_iface, sz)
-            _vtbl(self._rr_iface, 11, HRESULT, _Vector2)(self._rr_iface, sz)
-            _vtbl(self._rr_iface, 7, HRESULT, _Vector2)(self._rr_iface, _Vector2(rf, rf))
+        self._set_visual_geometry(0.0, 0.0, float(iw), float(ih), rf)
         if alpha is not None:
             self.set_opacity(alpha)
+        self._hwnd_x, self._hwnd_y, self._hwnd_w, self._hwnd_h = ix, iy, iw, ih
         flags = SWP_NOACTIVATE
         if insert_after_hwnd is None:
             flags |= SWP_NOZORDER
         self._host._user32.SetWindowPos(
-            self.hwnd, insert_after_hwnd, int(x), int(y), iw, ih, flags
+            self.hwnd, insert_after_hwnd, ix, iy, iw, ih, flags
         )
 
     def show(self):
@@ -653,7 +721,7 @@ class GpuBlurHost:
             return GpuBlurSurface(
                 self, hwnd, target, tgt_iface, sprite, sp_iface, vis_iface,
                 rrect, rr_iface, gclip, effect_brush, eb_iface, backdrop,
-                iw, ih, rf,
+                int(x), int(y), iw, ih, rf,
             )
         except Exception as exc:
             print(f"[popup_gpu_blur] create_surface failed: {exc}")

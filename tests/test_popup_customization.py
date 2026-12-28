@@ -295,6 +295,132 @@ class TestBridgeAndNativeAnimations(unittest.TestCase):
                 backend._click_thread.join(timeout=3.0)
             popup_native.CLASS_NAME = orig_class
 
+    @unittest.skipUnless(sys.platform == "win32", "Win32 DwmFlush VSync required")
+    def test_vsync_driver_scales_to_144hz_sleeps_at_idle_and_falls_back_on_dwm_error(self):
+        import ctypes
+        import ctypes.wintypes as wt
+
+        # 1) High-refresh 144Hz VSync pacing exceeds legacy 10ms SetTimer ceiling (>100fps)
+        #    and sleeps cleanly with zero wakeups once animations finish.
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateWaitableTimerExW.restype = wt.HANDLE
+        k32.CreateWaitableTimerExW.argtypes = [ctypes.c_void_p, wt.LPCWSTR, wt.DWORD, wt.DWORD]
+        k32.SetWaitableTimer.restype = wt.BOOL
+        k32.SetWaitableTimer.argtypes = [
+            wt.HANDLE, ctypes.POINTER(ctypes.c_longlong), wt.LONG,
+            ctypes.c_void_p, ctypes.c_void_p, wt.BOOL,
+        ]
+        k32.WaitForSingleObject.restype = wt.DWORD
+        k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+        k32.CloseHandle.argtypes = [wt.HANDLE]
+
+        htimer = k32.CreateWaitableTimerExW(None, None, 0x2, 0x1F0003)
+        self.assertTrue(htimer)
+        orig_class = popup_native.CLASS_NAME
+        backend = popup_native.NativePopupBackend()
+        popup_native.CLASS_NAME = f"KnockVsync144Test_{time.time_ns()}"
+        try:
+            period_100ns = -int(round(10_000_000 / 144.0))
+
+            def flush_144hz():
+                due = ctypes.c_longlong(period_100ns)
+                k32.SetWaitableTimer(htimer, ctypes.byref(due), 0, None, None, False)
+                k32.WaitForSingleObject(htimer, 1000)
+                return 0
+
+            backend._dwm_flush = flush_144hz
+            card_img, shadow_img = popup._render_native_card_layers(
+                "Knock", "144Hz VSync test", "light", True, "K", None, "#0067C0",
+                scale=1.0, size_scale=1.0, template="macos", translucent=True, blur_opacity=30,
+            )
+            pad_l, pad_t = popup._NATIVE_PAD[0], popup._NATIVE_PAD[2]
+            card_rect = (pad_l, pad_t, card_img.size[0], card_img.size[1])
+            # Fade (320ms) verifies VSync pacing exceeds Windows' ~64Hz WM_TIMER ceiling
+            # even on 2-core CI VMs without PIL resize CPU noise.
+            ok = backend.show(
+                card_img, 4000, position="右上", card_rect=card_rect,
+                shadow_image=shadow_img, stack_mode="list", enter_animation="fade",
+                gpu_blur_spec={"corner_radius": 22.0, "blur_amount": 20.0},
+            )
+            self.assertTrue(ok)
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline:
+                if backend._stack and all(
+                    backend._windows.get(h, {}).get("slide_complete") for h in backend._stack
+                ):
+                    break
+                time.sleep(0.01)
+
+            self.assertEqual(len(backend._stack), 1)
+            self.assertGreaterEqual(backend._last_anim_fps, 85.0)
+            self.assertGreaterEqual(backend._vsync_ticks, 25)
+
+            # Also exercise pop + zero-resize GPU blur visual rect path end-to-end.
+            ticks_before_pop = backend._vsync_ticks
+            ok_pop = backend.show(
+                card_img, 4000, position="右上", card_rect=card_rect,
+                shadow_image=shadow_img, stack_mode="list", enter_animation="pop",
+                gpu_blur_spec={"corner_radius": 22.0, "blur_amount": 20.0},
+            )
+            self.assertTrue(ok_pop)
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline:
+                if len(backend._stack) == 2 and all(
+                    backend._windows.get(h, {}).get("slide_complete") for h in backend._stack
+                ):
+                    break
+                time.sleep(0.01)
+            self.assertEqual(len(backend._stack), 2)
+            self.assertGreater(backend._vsync_ticks - ticks_before_pop, 10)
+            # Idle check: VSync worker must sleep (0 ticks while idle)
+            ticks_before_idle = backend._vsync_ticks
+            time.sleep(0.12)
+            self.assertEqual(backend._vsync_ticks, ticks_before_idle)
+            self.assertFalse(backend._vsync_active.is_set())
+        finally:
+            backend.stop()
+            if backend._thread is not None:
+                backend._thread.join(timeout=3.0)
+            if backend._click_thread is not None:
+                backend._click_thread.join(timeout=3.0)
+            popup_native.CLASS_NAME = orig_class
+            k32.CloseHandle(htimer)
+
+        # 2) If DwmFlush fails at runtime (e.g. DWM disabled/RDP), backend cleanly
+        #    falls back to legacy SetTimer so animations never stall.
+        backend2 = popup_native.NativePopupBackend()
+        popup_native.CLASS_NAME = f"KnockVsyncFallbackTest_{time.time_ns()}"
+        try:
+            backend2._dwm_flush = lambda: -2144980991  # DWM_E_COMPOSITIONDISABLED
+            card_img, shadow_img = popup._render_native_card_layers(
+                "Knock", "Fallback timer test", "light", True, "K", None, "#0067C0",
+                scale=1.0, size_scale=1.0,
+            )
+            pad_l, pad_t = popup._NATIVE_PAD[0], popup._NATIVE_PAD[2]
+            card_rect = (pad_l, pad_t, card_img.size[0], card_img.size[1])
+            ok = backend2.show(
+                card_img, 4000, position="右上", card_rect=card_rect,
+                shadow_image=shadow_img, stack_mode="list", enter_animation="slide",
+            )
+            self.assertTrue(ok)
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline:
+                if backend2._stack and all(
+                    backend2._windows.get(h, {}).get("slide_complete") for h in backend2._stack
+                ):
+                    break
+                time.sleep(0.02)
+            self.assertEqual(len(backend2._stack), 1)
+            self.assertTrue(backend2._windows[backend2._stack[0]]["slide_complete"])
+            self.assertFalse(backend2._vsync_enabled)
+        finally:
+            backend2.stop()
+            if backend2._thread is not None:
+                backend2._thread.join(timeout=3.0)
+            if backend2._click_thread is not None:
+                backend2._click_thread.join(timeout=3.0)
+            popup_native.CLASS_NAME = orig_class
+
 
 if __name__ == "__main__":
     unittest.main()
