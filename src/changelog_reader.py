@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Parse bundled CHANGELOG.md into localized, UI-ready release entries.
+"""Load localized, consumer-friendly in-app release notes.
 
-Follows Knock's bilingual CHANGELOG format:
-  ## [x.y.z] - YYYY-MM-DD
-  <Chinese body>
-  <details><summary>English</summary>
-  <English body>
-  </details>
+Prefers bundled `assets/release_notes.json` (curated bilingual highlights for
+end users, decoupled from developer-oriented GitHub `CHANGELOG.md`). Falls back
+to `CHANGELOG.md` parsing only when explicitly passed or if the JSON file is
+absent.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -28,6 +27,31 @@ _DETAILS_RE = re.compile(
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 _CODE_RE = re.compile(r"`([^`]+)`")
 _LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+
+
+def find_release_notes_path() -> Path | None:
+    """Locate bundled or workspace consumer release_notes.json."""
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.extend([
+            Path(_BASE) / "release_notes.json",
+            exe_dir / "release_notes.json",
+            exe_dir / "_internal" / "release_notes.json",
+            Path(_BASE) / "assets" / "release_notes.json",
+        ])
+    else:
+        candidates.extend([
+            Path(_BASE) / "assets" / "release_notes.json",
+            Path(__file__).resolve().parents[1] / "assets" / "release_notes.json",
+        ])
+    for path in candidates:
+        try:
+            if path.is_file():
+                return path
+        except OSError:
+            continue
+    return None
 
 
 def find_changelog_path() -> Path | None:
@@ -148,20 +172,70 @@ def parse_changelog_markdown(
     return entries
 
 
+def parse_release_notes_json(
+    json_text: str,
+    *,
+    lang: str = "zh-CN",
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Parse structured consumer release_notes.json into UI-ready entries."""
+    if not isinstance(json_text, str) or not json_text.strip():
+        return []
+    try:
+        data = json.loads(json_text)
+    except (ValueError, TypeError):
+        return []
+    raw_list = data.get("releases") if isinstance(data, dict) else None
+    if not isinstance(raw_list, list):
+        return []
+    want_en = isinstance(lang, str) and lang.strip().lower().startswith("en")
+    primary_key = "en-US" if want_en else "zh-CN"
+    fallback_key = "zh-CN" if want_en else "en-US"
+
+    entries: list[dict[str, Any]] = []
+    for row in raw_list[: max(1, int(limit))]:
+        if not isinstance(row, dict):
+            continue
+        ver = str(row.get("version") or "").strip().lstrip("vV")
+        if not ver:
+            continue
+        date_str = str(row.get("date") or "").strip()
+        raw_items = row.get(primary_key)
+        if not isinstance(raw_items, list) or not raw_items:
+            raw_items = row.get(fallback_key)
+        items = [
+            str(x).strip()
+            for x in (raw_items if isinstance(raw_items, list) else [])
+            if isinstance(x, str) and x.strip()
+        ]
+        if not items:
+            continue
+        entries.append({
+            "version": ver,
+            "date": date_str,
+            "sections": [{"heading": "", "items": items}],
+        })
+    return entries
+
+
 def load_changelog_entries(
     *,
     lang: str = "zh-CN",
     limit: int = 12,
     path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Read and parse CHANGELOG.md safely; returns [] if unavailable."""
-    target = path if path is not None else find_changelog_path()
+    """Read in-app release notes safely (prefers release_notes.json)."""
+    target = path
+    if target is None:
+        target = find_release_notes_path() or find_changelog_path()
     if target is None:
         return []
     try:
         text = target.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
+    if target.suffix.lower() == ".json":
+        return parse_release_notes_json(text, lang=lang, limit=limit)
     return parse_changelog_markdown(text, lang=lang, limit=limit)
 
 

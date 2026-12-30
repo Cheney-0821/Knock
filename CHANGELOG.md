@@ -4,6 +4,21 @@ All notable changes to **Knock** starting from its first public open-source rele
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.1] - 2026-12-30
+
+### 优化
+- **精简软件内更新日志**：内置更新说明与历史更新日志改为面向普通用户的独立双语精简版本，阅读更直观清晰。
+- **优化更新弹窗排版**：收紧底部按钮栏比例与条目间距，单按钮靠右展示更紧凑协调。
+
+<details>
+<summary>English</summary>
+
+### Improved
+- **Curated in-app release notes**: Switched in-app release notes and history to concise, fully bilingual user-facing summaries.
+- **Refined update dialog layout**: Tightened the dialog footer bar, bullet spacing, and single-button alignment.
+
+</details>
+
 ## [1.8.0] - 2026-12-28
 
 ### 新增

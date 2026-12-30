@@ -263,6 +263,7 @@ public sealed partial class MainWindow : Window
                 PrimaryButtonText = Loc.T("whatsnew.ok"),
                 DefaultButton = ContentDialogButton.Primary,
             };
+            dialog.Opened += CompactDialogFooter;
             await dialog.ShowAsync();
         }
         catch (Exception)
@@ -342,6 +343,7 @@ public sealed partial class MainWindow : Window
             CloseButtonText = Loc.T("about.changelog_close"),
             DefaultButton = ContentDialogButton.Close,
         };
+        dialog.Opened += CompactDialogFooter;
         try
         {
             await dialog.ShowAsync();
@@ -350,6 +352,37 @@ public sealed partial class MainWindow : Window
         {
             // Ignore if another dialog is already active.
         }
+    }
+
+    private static void CompactDialogFooter(ContentDialog sender, ContentDialogOpenedEventArgs args)
+    {
+        var commandSpace = FindDescendant<Grid>(sender, "CommandSpace");
+        if (commandSpace is null) return;
+        commandSpace.Padding = new Thickness(24, 12, 24, 12);
+        var visibleButtons = new List<Button>();
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(commandSpace); i++)
+        {
+            if (VisualTreeHelper.GetChild(commandSpace, i) is Button btn && btn.Visibility == Visibility.Visible)
+                visibleButtons.Add(btn);
+        }
+        if (visibleButtons.Count == 1)
+        {
+            visibleButtons[0].HorizontalAlignment = HorizontalAlignment.Right;
+            visibleButtons[0].MinWidth = 96;
+        }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T fe && fe.Name == name) return fe;
+            var nested = FindDescendant<T>(child, name);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     private static Brush? TryGetBrush(string key) =>
@@ -370,17 +403,19 @@ public sealed partial class MainWindow : Window
                     Margin = new Thickness(0, 2, 0, 0),
                 });
             }
+            var list = new StackPanel { Spacing = 6 };
             foreach (var item in sec.Items)
             {
-                container.Children.Add(new TextBlock
+                list.Children.Add(new TextBlock
                 {
                     Text = "• " + item,
                     FontSize = 13,
                     TextWrapping = TextWrapping.Wrap,
                     LineHeight = 20,
-                    Margin = new Thickness(4, 0, 0, 0),
+                    Margin = new Thickness(2, 0, 0, 0),
                 });
             }
+            container.Children.Add(list);
         }
     }
 }

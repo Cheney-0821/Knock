@@ -59,14 +59,25 @@ class TestChangelogReader(unittest.TestCase):
         self.assertEqual([s["heading"] for s in en[0]["sections"]], ["Added", "Fixed"])
         self.assertIn("Release notes: Built-in changelog viewer.", en[0]["sections"][0]["items"][0])
 
-    def test_real_workspace_changelog_parses_cleanly(self):
-        entries = changelog_reader.load_changelog_entries(lang="zh-CN", limit=5)
-        self.assertGreaterEqual(len(entries), 3)
-        self.assertTrue(entries[0]["version"])
-        self.assertGreater(len(entries[0]["sections"]), 0)
-        en_entry = changelog_reader.get_release_changelog("1.7.2", lang="en-US")
-        self.assertIsNotNone(en_entry)
-        self.assertEqual(en_entry["sections"][0]["heading"], "Improved")
+    def test_real_workspace_release_notes_are_curated_and_bilingual(self):
+        zh_entries = changelog_reader.load_changelog_entries(lang="zh-CN", limit=20)
+        en_entries = changelog_reader.load_changelog_entries(lang="en-US", limit=20)
+        self.assertGreaterEqual(len(zh_entries), 6)
+        self.assertEqual([e["version"] for e in zh_entries], [e["version"] for e in en_entries])
+        self.assertEqual(zh_entries[0]["version"], "1.8.0")
+        # Every Chinese entry is curated Chinese-only (no legacy English fallback mixed in)
+        for zh_e, en_e in zip(zh_entries, en_entries):
+            zh_items = [it for sec in zh_e["sections"] for it in sec["items"]]
+            en_items = [it for sec in en_e["sections"] for it in sec["items"]]
+            self.assertGreater(len(zh_items), 0)
+            self.assertEqual(len(zh_items), len(en_items))
+            self.assertTrue(any("\u4e00" <= ch <= "\u9fff" for ch in "".join(zh_items)))
+            # Consumer release notes stay flat (no verbose subheadings)
+            self.assertEqual(zh_e["sections"][0]["heading"], "")
+
+        en_172 = changelog_reader.get_release_changelog("1.7.2", lang="en-US")
+        self.assertIsNotNone(en_172)
+        self.assertEqual(en_172["sections"][0]["items"], ["Improved notification popup animation smoothness"])
 
 
 class TestFeedbackHistoryAndStatus(unittest.TestCase):

@@ -16,9 +16,9 @@ if os.path.exists(ico):
 locales_dir = os.path.join(_root, 'locales')
 if os.path.isdir(locales_dir):
     datas.append((locales_dir, 'locales'))
-changelog_md = os.path.join(_root, 'CHANGELOG.md')
-if os.path.isfile(changelog_md):
-    datas.append((changelog_md, '.'))
+release_notes_json = os.path.join(_root, 'assets', 'release_notes.json')
+if os.path.isfile(release_notes_json):
+    datas.append((release_notes_json, '.'))
 
 # Pre-generate comtypes UIAutomationClient wrapper so clean CI runners bundle it
 # (required by win_tray_uia for WeChat click-to-restore without white window).

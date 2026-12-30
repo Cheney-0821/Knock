@@ -1,0 +1,96 @@
+{
+  "releases": [
+    {
+      "version": "1.8.0",
+      "date": "2026-12-28",
+      "zh-CN": [
+        "新增「我的反馈」，提交问题后可查看处理进度与回复",
+        "修复部分场景下点击通知无法打开对应应用的问题",
+        "优化了弹窗的视觉效果"
+      ],
+      "en-US": [
+        "Added \"My Feedback\" to check the status and replies of your reports",
+        "Fixed an issue where clicking a notification failed to open the app in some cases",
+        "Refined notification popup visuals"
+      ]
+    },
+    {
+      "version": "1.7.2",
+      "date": "2026-12-28",
+      "zh-CN": [
+        "改善了弹窗动画的流畅度"
+      ],
+      "en-US": [
+        "Improved notification popup animation smoothness"
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-12-24",
+      "zh-CN": [
+        "新增 macOS 与 Windows 11 两套弹窗样式，支持悬停关闭弹窗",
+        "新增透明磨砂效果，支持多档调节与深浅背景自适应",
+        "支持自定义弹窗位置、大小、多条排布及出入场动画",
+        "新增全屏自动免打扰，全屏游戏或观影时自动静默"
+      ],
+      "en-US": [
+        "Added macOS and Windows 11 popup styles with quick close",
+        "Added frosted glass transparency with adjustable opacity and automatic contrast",
+        "Added custom popup position, size, multi-card layout, and animations",
+        "Added automatic Do Not Disturb during fullscreen games or videos"
+      ]
+    },
+    {
+      "version": "1.6.5",
+      "date": "2026-12-23",
+      "zh-CN": [
+        "修复点击微信通知弹窗无法拉起窗口的问题",
+        "优化了点击通知跳转其他应用的体验"
+      ],
+      "en-US": [
+        "Fixed clicking WeChat notifications failing to bring up the window",
+        "Improved click-to-open reliability for other monitored apps"
+      ]
+    },
+    {
+      "version": "1.6.4",
+      "date": "2026-12-23",
+      "zh-CN": [
+        "修复高分屏缩放下界面与弹窗模糊的问题"
+      ],
+      "en-US": [
+        "Fixed blurry UI and popups on high-DPI displays"
+      ]
+    },
+    {
+      "version": "1.6.3",
+      "date": "2026-12-22",
+      "zh-CN": [
+        "修复弹窗边缘区域遮挡底层点击的问题"
+      ],
+      "en-US": [
+        "Fixed popup edges blocking clicks on windows underneath"
+      ]
+    },
+    {
+      "version": "1.6.1",
+      "date": "2026-12-21",
+      "zh-CN": [
+        "新增应用内问题反馈功能"
+      ],
+      "en-US": [
+        "Added in-app problem feedback"
+      ]
+    },
+    {
+      "version": "1.6.0",
+      "date": "2026-12-21",
+      "zh-CN": [
+        "首个正式版本，支持应用消息弹窗、自定义外观、免打扰时段与中英双语切换"
+      ],
+      "en-US": [
+        "Initial release with desktop message popups, customizable appearance, quiet hours, and bilingual support"
+      ]
+    }
+  ]
+}

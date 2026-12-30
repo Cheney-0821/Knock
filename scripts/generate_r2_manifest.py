@@ -90,7 +90,7 @@ def audit_dist_dir(dist_dir: Path) -> dict[str, int]:
     for rel in (
         "Knock.exe",
         "_internal/app.ico",
-        "_internal/CHANGELOG.md",
+        "_internal/release_notes.json",
         "_internal/locales/en-US.json",
         "_internal/locales/zh-CN.json",
         "_internal/ui_winui/Knock.UI/Knock.UI.exe",

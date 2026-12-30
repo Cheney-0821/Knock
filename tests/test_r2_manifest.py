@@ -59,6 +59,10 @@ class R2ManifestTests(unittest.TestCase):
         self.assertIn("更新说明与日志", notes_180)
         self.assertIn("<summary>English</summary>", notes_180)
         self.assertLessEqual(len(notes_180), 4000)
+        notes_181 = extract_changelog_notes(ROOT / "CHANGELOG.md", "1.8.1")
+        self.assertIn("精简软件内更新日志", notes_181)
+        self.assertIn("<summary>English</summary>", notes_181)
+        self.assertLessEqual(len(notes_181), 4000)
         self.assertEqual(extract_changelog_notes(ROOT / "CHANGELOG.md", "9.9.9"), "")
 
     def test_cli_writes_manifest_sha256_and_release_notes(self) -> None:
